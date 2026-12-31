@@ -1,15 +1,12 @@
-module Sync.Sync exposing (appendOps, fetchOpsSince)
+module Sync.Sync exposing (appendOps, fetchOpsAfter, pageSize)
 
 import Http
-import Iso8601
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Ops.Op as Op
 import Ops.OpsLog as OpsLog exposing (OpsLog)
 import Sync.Session exposing (Session)
 import Sync.Supabase as Supabase
-import Time
-import Url
 
 
 opsLogRequest : Session -> { method : String, path : String, extraHeaders : List Http.Header, body : Http.Body, expect : Http.Expect msg } -> Cmd msg
@@ -24,23 +21,24 @@ opsLogRequest session { method, path, extraHeaders, body, expect } =
         }
 
 
-fetchOpsSince : Session -> Maybe Time.Posix -> (Result Http.Error OpsLog -> msg) -> Cmd msg
-fetchOpsSince session since toMsg =
-    let
-        cursor =
-            case since of
-                Just cutoff ->
-                    "&created_at=gt." ++ Url.percentEncode (Iso8601.fromTime cutoff)
+pageSize : Int
+pageSize =
+    500
 
-                Nothing ->
-                    ""
-    in
+
+fetchOpsAfter : Session -> Int -> (Result Http.Error ( List Int, OpsLog ) -> msg) -> Cmd msg
+fetchOpsAfter session cursor toMsg =
     opsLogRequest session
         { method = "GET"
-        , path = "?select=*&order=created_at.asc" ++ cursor
+        , path = "?select=*&order=seq.asc&limit=" ++ String.fromInt pageSize ++ "&seq=gt." ++ String.fromInt cursor
         , extraHeaders = []
         , body = Http.emptyBody
-        , expect = Http.expectJson toMsg (Decode.map OpsLog.fromList Op.listDecoder)
+        , expect =
+            Http.expectJson toMsg
+                (Decode.map2 Tuple.pair
+                    (Decode.list (Decode.field "seq" Decode.int))
+                    (Decode.map OpsLog.fromList Op.listDecoder)
+                )
         }
 
 

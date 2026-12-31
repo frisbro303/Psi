@@ -1,4 +1,4 @@
-port module Local.Db exposing (failed, insertLocalOp, insertLocalOps, insertSyncedOps, markSynced, opsLoaded, pendingOpsLoaded, requestOps, requestPendingOps)
+port module Local.Db exposing (failed, insertLocalOp, requestSyncCursor, setSyncCursor, syncCursorLoaded, insertLocalOps, insertSyncedOps, markSynced, opsLoaded, pendingOpsLoaded, requestOps, requestPendingOps)
 
 import Json.Decode as Decode
 import Json.Encode as Encode
@@ -25,6 +25,15 @@ port pendingOpsLoadedPort : (Decode.Value -> msg) -> Sub msg
 
 
 port storageFailedPort : (String -> msg) -> Sub msg
+
+
+port requestSyncCursorPort : String -> Cmd msg
+
+
+port syncCursorLoadedPort : (Int -> msg) -> Sub msg
+
+
+port setSyncCursorPort : Int -> Cmd msg
 
 
 insertLocalOp : Op -> Cmd msg
@@ -71,6 +80,21 @@ decodeOpsLog : Decode.Value -> Result Decode.Error OpsLog
 decodeOpsLog value =
     Decode.decodeValue Op.listDecoder value
         |> Result.map OpsLog.fromList
+
+
+requestSyncCursor : String -> Cmd msg
+requestSyncCursor =
+    requestSyncCursorPort
+
+
+syncCursorLoaded : (Int -> msg) -> Sub msg
+syncCursorLoaded =
+    syncCursorLoadedPort
+
+
+setSyncCursor : Int -> Cmd msg
+setSyncCursor =
+    setSyncCursorPort
 
 
 failed : (String -> msg) -> Sub msg

@@ -1,4 +1,4 @@
-module Sync.LocalOps exposing (Model, Msg(..), SyncStatus(..), init, insertNewOp, reload, requestSync, sessionCleared, sessionEstablished, subscriptions, update)
+module Sync.LocalOps exposing (Model, Msg(..), SyncStatus(..), init, insertNewOp, log, reload, requestSync, sessionCleared, sessionEstablished, subscriptions, update)
 
 import Http
 import Json.Decode as Decode
@@ -6,20 +6,24 @@ import Local.Db as Db
 import Ops.Op exposing (Op)
 import Ops.OpsLog as OpsLog exposing (OpsLog)
 import Sync.Session exposing (Session)
+import Sync.Supabase as Supabase
 import Sync.Sync as Sync
 import Time
 
 
 type alias Model =
-    OpsLog
+    { log : OpsLog
+    , cursor : Maybe Int
+    }
 
 
 type Msg
     = LocalOpsLoaded (Result Decode.Error OpsLog)
     | SyncTick
-    | GotRemoteOps (Result Http.Error OpsLog)
+    | CursorLoaded Int
+    | GotRemoteOps (Result Http.Error ( List Int, OpsLog ))
     | PendingOpsLoaded (Result Decode.Error OpsLog)
-    | GotPushResult OpsLog (Result Http.Error ())
+    | GotPushResult Bool OpsLog (Result Http.Error ())
     | ImportedOps OpsLog
 
 
@@ -30,7 +34,12 @@ syncIntervalMs =
 
 init : ( Model, Cmd Msg )
 init =
-    ( OpsLog.emptyOpsLog, Db.requestOps )
+    ( { log = OpsLog.emptyOpsLog, cursor = Nothing }, Db.requestOps )
+
+
+log : Model -> OpsLog
+log =
+    .log
 
 
 reload : Cmd Msg
@@ -40,44 +49,55 @@ reload =
 
 insertNewOp : Maybe Session -> Op -> Model -> ( Model, Cmd Msg )
 insertNewOp session op model =
-    ( OpsLog.insert op model
-    , Cmd.batch [ Db.insertLocalOp op, pushNow session (OpsLog.fromList [ op ]) ]
+    ( { model | log = OpsLog.insert op model.log }
+    , Cmd.batch [ Db.insertLocalOp op, push session False (OpsLog.fromList [ op ]) ]
     )
 
 
-pushNow : Maybe Session -> OpsLog -> Cmd Msg
-pushNow session ops =
+push : Maybe Session -> Bool -> OpsLog -> Cmd Msg
+push session more ops =
     case session of
         Just activeSession ->
-            Sync.appendOps activeSession ops (GotPushResult ops)
+            Sync.appendOps activeSession ops (GotPushResult more ops)
 
         Nothing ->
             Cmd.none
 
 
-pull : Session -> Model -> Cmd Msg
-pull session model =
-    Sync.fetchOpsSince session (OpsLog.maxTimestamp model) GotRemoteOps
+pushPending : Maybe Session -> OpsLog -> Cmd Msg
+pushPending session pending =
+    let
+        ops =
+            OpsLog.toList pending
+    in
+    if List.isEmpty ops then
+        Cmd.none
+
+    else
+        push session (List.length ops > Sync.pageSize) (OpsLog.fromList (List.take Sync.pageSize ops))
 
 
-sessionEstablished : Session -> Model -> Cmd Msg
-sessionEstablished session model =
-    Cmd.batch [ pull session model, Db.requestPendingOps ]
+sessionEstablished : Cmd Msg
+sessionEstablished =
+    Db.requestSyncCursor Supabase.url
 
 
 requestSync : Maybe Session -> Model -> Cmd Msg
 requestSync session model =
-    case session of
-        Just activeSession ->
-            Cmd.batch [ pull activeSession model, Db.requestPendingOps ]
+    case ( session, model.cursor ) of
+        ( Just activeSession, Just cursor ) ->
+            Cmd.batch [ Sync.fetchOpsAfter activeSession cursor GotRemoteOps, Db.requestPendingOps ]
 
-        Nothing ->
+        ( Just _, Nothing ) ->
+            Db.requestSyncCursor Supabase.url
+
+        ( Nothing, _ ) ->
             Cmd.none
 
 
 sessionCleared : Model -> ( Model, Cmd Msg )
 sessionCleared model =
-    ( model, Cmd.none )
+    ( { model | cursor = Nothing }, Cmd.none )
 
 
 type SyncStatus
@@ -91,7 +111,7 @@ update : Maybe Session -> Msg -> Model -> ( Model, Cmd Msg, SyncStatus )
 update session msg model =
     case msg of
         LocalOpsLoaded (Ok ops) ->
-            ( OpsLog.merge ops model, Cmd.none, NoStatusChange )
+            ( { model | log = OpsLog.merge ops model.log }, Cmd.none, NoStatusChange )
 
         LocalOpsLoaded (Err error) ->
             ( model, Cmd.none, SyncFailed ("Couldn't load saved cards: " ++ Decode.errorToString error) )
@@ -99,31 +119,77 @@ update session msg model =
         SyncTick ->
             ( model, requestSync session model, NoStatusChange )
 
-        GotRemoteOps (Ok remoteOps) ->
-            ( OpsLog.merge remoteOps model, Db.insertSyncedOps remoteOps, SyncSucceeded )
+        CursorLoaded cursor ->
+            let
+                withCursor =
+                    { model | cursor = Just cursor }
+            in
+            ( withCursor, requestSync session withCursor, NoStatusChange )
+
+        GotRemoteOps (Ok ( seqs, remoteOps )) ->
+            let
+                cursor =
+                    List.maximum seqs
+                        |> Maybe.map (max (Maybe.withDefault 0 model.cursor))
+                        |> Maybe.withDefault (Maybe.withDefault 0 model.cursor)
+
+                pulled =
+                    { model | log = OpsLog.merge remoteOps model.log, cursor = Just cursor }
+            in
+            ( pulled
+            , Cmd.batch
+                [ Db.insertSyncedOps remoteOps
+                , if Just cursor /= model.cursor then
+                    Db.setSyncCursor cursor
+
+                  else
+                    Cmd.none
+                , case session of
+                    Just activeSession ->
+                        if List.length seqs >= Sync.pageSize then
+                            Sync.fetchOpsAfter activeSession cursor GotRemoteOps
+
+                        else
+                            Cmd.none
+
+                    Nothing ->
+                        Cmd.none
+                ]
+            , SyncSucceeded
+            )
 
         GotRemoteOps (Err error) ->
             ( model, Cmd.none, classifyError error )
 
         PendingOpsLoaded (Ok pendingOps) ->
-            ( model, pushNow session pendingOps, NoStatusChange )
+            ( model, pushPending session pendingOps, NoStatusChange )
 
         PendingOpsLoaded (Err error) ->
             ( model, Cmd.none, SyncFailed ("Couldn't read pending changes: " ++ Decode.errorToString error) )
 
-        GotPushResult pushedOps (Ok ()) ->
-            ( model, Db.markSynced pushedOps, SyncSucceeded )
+        GotPushResult more pushedOps (Ok ()) ->
+            ( model
+            , Cmd.batch
+                [ Db.markSynced pushedOps
+                , if more then
+                    Db.requestPendingOps
 
-        GotPushResult _ (Err error) ->
+                  else
+                    Cmd.none
+                ]
+            , SyncSucceeded
+            )
+
+        GotPushResult _ _ (Err error) ->
             ( model, Cmd.none, classifyError error )
 
         ImportedOps importedOps ->
             let
                 toInsert =
-                    OpsLog.diff importedOps model
+                    OpsLog.diff importedOps model.log
             in
-            ( OpsLog.merge importedOps model
-            , Cmd.batch [ Db.insertLocalOps toInsert, pushNow session toInsert ]
+            ( { model | log = OpsLog.merge importedOps model.log }
+            , Cmd.batch [ Db.insertLocalOps toInsert, push session False toInsert ]
             , NoStatusChange
             )
 
@@ -162,6 +228,7 @@ subscriptions session =
     Sub.batch
         [ Db.opsLoaded LocalOpsLoaded
         , Db.pendingOpsLoaded PendingOpsLoaded
+        , Db.syncCursorLoaded CursorLoaded
         , case session of
             Just _ ->
                 Time.every syncIntervalMs (always SyncTick)

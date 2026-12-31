@@ -21,6 +21,11 @@ fn get_connection(app: &tauri::AppHandle) -> Result<Connection, String> {
         "ALTER TABLE ops_log ADD COLUMN synced INTEGER NOT NULL DEFAULT 0",
         [],
     );
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS sync_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+        [],
+    )
+    .map_err(|e| e.to_string())?;
     Ok(conn)
 }
 
@@ -72,6 +77,39 @@ pub fn db_mark_synced(app: tauri::AppHandle, ids: Vec<String>) -> Result<(), Str
         }
     }
     tx.commit().map_err(|e| e.to_string())
+}
+
+fn state(conn: &Connection, key: &str) -> Option<String> {
+    conn.query_row("SELECT value FROM sync_state WHERE key = ?1", params![key], |row| row.get(0)).ok()
+}
+
+fn set_state(conn: &Connection, key: &str, value: &str) -> Result<(), String> {
+    conn.execute(
+        "INSERT INTO sync_state (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![key, value],
+    )
+    .map(|_| ())
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn db_sync_cursor(app: tauri::AppHandle, server: String) -> Result<i64, String> {
+    let mut conn = get_connection(&app)?;
+    if state(&conn, "server").as_deref() == Some(server.as_str()) {
+        return Ok(state(&conn, "seq").and_then(|seq| seq.parse().ok()).unwrap_or(0));
+    }
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    tx.execute("UPDATE ops_log SET synced = 0", []).map_err(|e| e.to_string())?;
+    set_state(&tx, "server", &server)?;
+    set_state(&tx, "seq", "0")?;
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(0)
+}
+
+#[tauri::command]
+pub fn db_set_sync_cursor(app: tauri::AppHandle, seq: i64) -> Result<(), String> {
+    let conn = get_connection(&app)?;
+    set_state(&conn, "seq", &seq.to_string())
 }
 
 fn query_ops(conn: &Connection, where_clause: &str) -> Result<Vec<serde_json::Value>, String> {

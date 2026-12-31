@@ -149,6 +149,15 @@ export function setupTauri(app) {
     app.ports.pendingOpsLoadedPort.send(ops);
   });
 
+  app.ports.requestSyncCursorPort.subscribe(async (server) => {
+    const seq = await stored("db_sync_cursor", { server });
+    app.ports.syncCursorLoadedPort.send(seq);
+  });
+
+  app.ports.setSyncCursorPort.subscribe(async (seq) => {
+    await stored("db_set_sync_cursor", { seq });
+  });
+
   app.ports.setZoomPort.subscribe(async (scale) => {
     await window.__TAURI__.core.invoke("set_zoom", { scale });
     app.ports.zoomAppliedPort.send(null);

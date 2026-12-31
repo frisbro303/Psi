@@ -93,7 +93,7 @@ init entropy =
             Stats.init
 
         context =
-            Context.fromLog Device.default localOpsModel
+            Context.fromLog Device.default (LocalOps.log localOpsModel)
     in
     ( { auth = Auth.init
       , accountSettings = AccountSettings.init
@@ -124,7 +124,7 @@ refresh : Model -> ( Model, Cmd Msg )
 refresh model =
     let
         context =
-            Context.fromLog model.device model.localOps
+            Context.fromLog model.device (LocalOps.log model.localOps)
 
         refreshed =
             { model | context = context }
@@ -295,7 +295,7 @@ update msg model =
             toEditors Add.themeChanged Review.themeChanged model
 
         ExportDataClicked ->
-            ( model, Data.exportData (Encode.list Op.encoder (OpsLog.toList model.localOps)) )
+            ( model, Data.exportData (Encode.list Op.encoder (OpsLog.toList (LocalOps.log model.localOps))) )
 
         ImportDataClicked ->
             ( model, Data.requestImport )

@@ -5,7 +5,7 @@ mod typst_highlight;
 mod typst_renderer;
 mod zoom;
 
-use local_db::{db_get_ops, db_get_pending_ops, db_insert_ops, db_mark_synced};
+use local_db::{db_get_ops, db_set_sync_cursor, db_sync_cursor, db_get_pending_ops, db_insert_ops, db_mark_synced};
 use local_store::{store_delete, store_get, store_set};
 use typst_highlight::highlight_typst;
 use typst_renderer::render_typst;
@@ -31,6 +31,8 @@ pub fn run() {
             db_mark_synced,
             db_get_ops,
             db_get_pending_ops,
+            db_sync_cursor,
+            db_set_sync_cursor,
             highlight_typst,
             set_zoom
         ])

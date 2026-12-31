@@ -1,4 +1,4 @@
-module Sync.Supabase exposing (request, unitResponse)
+module Sync.Supabase exposing (request, unitResponse, url)
 
 import Http
 import Json.Decode as Decode
