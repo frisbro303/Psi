@@ -98,7 +98,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Ripple-macOS-${{ matrix.target }}
+          name: Psi-macOS-${{ matrix.target }}
           path: |
             src-tauri/target/${{ matrix.target }}/release/bundle/macos/*.app
             src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
@@ -111,7 +111,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: Ripple-macOS-*
+          pattern: Psi-macOS-*
           path: artifacts
           merge-multiple: true
 
@@ -133,6 +133,6 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.release.outputs.tag }}
-          name: ${{ github.event_name != 'release' && format('Ripple {0}', steps.release.outputs.tag) || '' }}
+          name: ${{ github.event_name != 'release' && format('Psi {0}', steps.release.outputs.tag) || '' }}
           generate_release_notes: ${{ github.event_name != 'release' }}
           files: artifacts/**/*.dmg

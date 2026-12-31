@@ -1,9 +1,9 @@
-module Sea.CardTest exposing (suite)
+module Deck.CardTest exposing (suite)
 
 import Expect
 import Random
-import Sea.Card as Card
-import Sea.FSRS exposing (Rating(..))
+import Deck.Card as Card
+import Deck.FSRS exposing (Rating(..))
 import Test exposing (Test, describe, test)
 import Time
 import UUID exposing (UUID)
@@ -21,7 +21,7 @@ now =
 
 suite : Test
 suite =
-    describe "Sea.Card"
+    describe "Deck.Card"
         [ test "a freshly created card is due immediately" <|
             \_ ->
                 Card.new cardId "front" "back" now

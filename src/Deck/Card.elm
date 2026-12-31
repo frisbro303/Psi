@@ -1,7 +1,7 @@
-module Sea.Card exposing (Card, CardId, defer, isDue, new, resetToLearning, review)
+module Deck.Card exposing (Card, CardId, defer, isDue, new, resetToLearning, review)
 
-import Sea.FSRS as FSRS exposing (Rating)
-import Sea.Learning as Learning
+import Deck.FSRS as FSRS exposing (Rating)
+import Deck.Learning as Learning
 import Time exposing (Posix)
 import UUID exposing (UUID)
 

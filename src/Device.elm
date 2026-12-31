@@ -3,7 +3,7 @@ module Device exposing (Device, decodeFromStore, default, request, save)
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Local.Store as Store
-import Sea.Settings as Settings
+import Deck.Settings as Settings
 import Theme exposing (Theme)
 
 

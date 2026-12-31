@@ -4,7 +4,7 @@ import Device exposing (Device)
 import Dict exposing (Dict)
 import Ops.Op exposing (OpKind(..))
 import Ops.OpsLog as OpsLog exposing (OpsLog)
-import Sea.Settings as Settings exposing (Settings)
+import Deck.Settings as Settings exposing (Settings)
 
 
 type alias Context =

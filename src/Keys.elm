@@ -5,7 +5,7 @@ import List.Extra
 import Page exposing (Page)
 import Pages.Add as Add
 import Pages.Review as Review
-import Sea.FSRS exposing (Rating(..))
+import Deck.FSRS exposing (Rating(..))
 
 
 type alias Key =

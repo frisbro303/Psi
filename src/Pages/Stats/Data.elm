@@ -16,8 +16,8 @@ import Date exposing (Date)
 import Dict exposing (Dict)
 import Ops.Op exposing (OpKind(..))
 import Ops.OpsLog as OpsLog exposing (OpsLog)
-import Sea.FSRS as FSRS exposing (Rating(..))
-import Sea.Sea as Sea exposing (Sea)
+import Deck.FSRS as FSRS exposing (Rating(..))
+import Deck exposing (Deck)
 import Set
 import Time
 
@@ -32,28 +32,28 @@ type alias Summary =
     }
 
 
-summarize : Int -> Time.Posix -> OpsLog -> Sea -> Summary
-summarize dailyNewLimit now opsLog sea =
+summarize : Int -> Time.Posix -> OpsLog -> Deck -> Summary
+summarize dailyNewLimit now opsLog deck =
     let
         cards =
-            Sea.toList sea
+            Deck.toList deck
 
         ( notYetGraduated, reviewedCards ) =
             List.partition (\card -> FSRS.isNew card.fsrs) cards
 
         introduced =
-            Sea.introducedCardIds opsLog
+            Deck.introducedCardIds opsLog
 
         ( learningCards, newCards ) =
-            List.partition (Sea.isIntroduced introduced) notYetGraduated
+            List.partition (Deck.isIntroduced introduced) notYetGraduated
 
         allowNewIntroductions =
-            Sea.newCardsToday now opsLog < dailyNewLimit
+            Deck.newCardsToday now opsLog < dailyNewLimit
 
         dueCards =
             cards
                 |> List.filter (\card -> Time.posixToMillis card.fsrs.due <= Time.posixToMillis now)
-                |> List.filter (\card -> allowNewIntroductions || Sea.isIntroduced introduced card)
+                |> List.filter (\card -> allowNewIntroductions || Deck.isIntroduced introduced card)
 
         retainedPercent =
             case reviewedCards of
@@ -208,8 +208,8 @@ type alias Forecast =
     List ForecastDay
 
 
-forecast : Int -> Time.Posix -> OpsLog -> Sea -> Forecast
-forecast days now opsLog sea =
+forecast : Int -> Time.Posix -> OpsLog -> Deck -> Forecast
+forecast days now opsLog deck =
     let
         clampedDays =
             clamp 1 730 days
@@ -221,12 +221,12 @@ forecast days now opsLog sea =
             Date.toRataDie today
 
         introduced =
-            Sea.introducedCardIds opsLog
+            Deck.introducedCardIds opsLog
 
         byDay : Dict Int Int
         byDay =
-            Sea.toList sea
-                |> List.filter (Sea.isIntroduced introduced)
+            Deck.toList deck
+                |> List.filter (Deck.isIntroduced introduced)
                 |> List.map (\card -> max todayNum (Date.toRataDie (FSRS.dateOf card.fsrs.due)))
                 |> List.foldl (\day acc -> Dict.update day (Maybe.withDefault 0 >> (+) 1 >> Just) acc) Dict.empty
     in

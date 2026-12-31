@@ -4,8 +4,8 @@ import Iso8601
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Random
-import Sea.Card exposing (CardId)
-import Sea.FSRS exposing (Rating(..))
+import Deck.Card exposing (CardId)
+import Deck.FSRS exposing (Rating(..))
 import Time exposing (Posix)
 import UUID exposing (UUID)
 

@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Ripple",
+  "productName": "Psi",
   "version": "0.1.0",
-  "identifier": "com.frisbro.ripple",
+  "identifier": "com.frisbro.psi",
   "build": {
     "beforeDevCommand": "npm run elm:build",
     "beforeBuildCommand": "npm run elm:build",
@@ -12,7 +12,7 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "Ripple",
+        "title": "Psi",
         "width": 800,
         "height": 600,
         "titleBarStyle": "Overlay",

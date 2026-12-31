@@ -1,8 +1,8 @@
-# Ripple
+# Psi
 
-[![CI](https://github.com/frisbro303/ripple/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/frisbro303/ripple/actions/workflows/ci.yml)
-[![Latest release](https://img.shields.io/github/v/release/frisbro303/ripple?color=blue)](https://github.com/frisbro303/ripple/releases/latest)
-[![License: GPL v3](https://img.shields.io/github/license/frisbro303/ripple?color=blue)](LICENSE)
+[![CI](https://github.com/frisbro303/psi/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/frisbro303/psi/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/frisbro303/psi?color=blue)](https://github.com/frisbro303/psi/releases/latest)
+[![License: GPL v3](https://img.shields.io/github/license/frisbro303/psi?color=blue)](LICENSE)
 
 An opinionated spaced-repetition flashcard tool. 
 No deck-management procrastination - edit cards as you review, 
@@ -10,11 +10,11 @@ so your time stays focused on what matters: learning.
 
 ## Installation
 
-Download the latest macOS build from the [releases page](https://github.com/frisbro303/ripple/releases/latest).
+Download the latest macOS build from the [releases page](https://github.com/frisbro303/psi/releases/latest).
 
 Linux and Windows builds aren't set up yet, sorry — the app itself is cross-platform (it's Tauri), so building from source below should work fine in the meantime.
 
-If you give Ripple a try, please [open an issue](https://github.com/frisbro303/ripple/issues) for bugs or ideas, and pull requests are very welcome — including for Linux/Windows release builds.
+If you give Psi a try, please [open an issue](https://github.com/frisbro303/psi/issues) for bugs or ideas, and pull requests are very welcome — including for Linux/Windows release builds.
 
 ### Building from source
 
@@ -35,7 +35,7 @@ npm run review
 
 ## User Guide
 
-Ripple has no deck browser and no separate edit mode — you review and edit in the same place. Cards are written in [Typst](https://typst.app), so you get real typesetting and math instead of plain text.
+Psi has no deck browser and no separate edit mode — you review and edit in the same place. Cards are written in [Typst](https://typst.app), so you get real typesetting and math instead of plain text.
 
 ### Reviewing
 
@@ -78,11 +78,11 @@ Card text compiles to an image on every keystroke. A couple of things worth know
 
 ### Syncing
 
-Ripple works fully offline with no account. Signing in (Account page) syncs your cards across devices in the background, so you can pick up reviews on another machine.
+Psi works fully offline with no account. Signing in (Account page) syncs your cards across devices in the background, so you can pick up reviews on another machine.
 
 ### Backup
 
 Settings → Data → **Export data** / **Import data** — a full JSON dump of your card history, importable on any device, with or without an account.
 
 ## License
-Ripple is licensed under the GPL-3.0 license. See [LICENSE](LICENSE) for details.
+Psi is licensed under the GPL-3.0 license. See [LICENSE](LICENSE) for details.

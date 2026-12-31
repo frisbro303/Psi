@@ -1,7 +1,7 @@
-module Sea.FSRSTest exposing (suite)
+module Deck.FSRSTest exposing (suite)
 
 import Expect
-import Sea.FSRS as FSRS exposing (Rating(..))
+import Deck.FSRS as FSRS exposing (Rating(..))
 import Test exposing (Test, describe, test)
 import Time
 

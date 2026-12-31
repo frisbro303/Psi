@@ -6,8 +6,8 @@ import Html.Attributes exposing (class, selected, value)
 import Html.Events exposing (onInput)
 import Pages.Stats.Charts as Charts
 import Pages.Stats.Data as Data exposing (Forecast, History, Summary)
-import Sea.Sea as Sea
-import Sea.Settings as Settings
+import Deck
+import Deck.Settings as Settings
 import Task
 import Time
 
@@ -60,17 +60,17 @@ update context msg model =
         opsLog =
             context.log
 
-        sea () =
-            Sea.fromOpsLog (Settings.desiredRetention context.settings) opsLog
+        deck () =
+            Deck.fromOpsLog (Settings.desiredRetention context.settings) opsLog
     in
     case msg of
         GotTimeForSummary now ->
             ( Loaded
-                { summary = Data.summarize context.settings.dailyNewLimit now opsLog (sea ())
+                { summary = Data.summarize context.settings.dailyNewLimit now opsLog (deck ())
                 , historyDays = defaultHistoryDays
                 , history = Data.history now defaultHistoryDays opsLog
                 , forecastDays = defaultForecastDays
-                , forecast = Data.forecast defaultForecastDays now opsLog (sea ())
+                , forecast = Data.forecast defaultForecastDays now opsLog (deck ())
                 }
             , Cmd.none
             )
@@ -92,7 +92,7 @@ update context msg model =
         GotTimeForForecast days now ->
             case model of
                 Loaded state ->
-                    ( Loaded { state | forecastDays = days, forecast = Data.forecast days now opsLog (sea ()) }, Cmd.none )
+                    ( Loaded { state | forecastDays = days, forecast = Data.forecast days now opsLog (deck ()) }, Cmd.none )
 
                 Loading ->
                     ( model, Cmd.none )

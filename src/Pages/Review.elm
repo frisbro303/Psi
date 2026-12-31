@@ -5,10 +5,10 @@ import Html exposing (Html, button, div, hr, p, span, text)
 import Html.Attributes exposing (class)
 import Html.Events exposing (onClick)
 import Ops.Op exposing (Change, OpKind(..))
-import Sea.Card as Card
-import Sea.FSRS exposing (Rating(..))
-import Sea.Sea as Sea
-import Sea.Settings as Settings
+import Deck.Card as Card
+import Deck.FSRS exposing (Rating(..))
+import Deck
+import Deck.Settings as Settings
 import Task
 import Time
 import Typst.Editor as Editor
@@ -117,10 +117,10 @@ update context msg model =
     case msg of
         GotTimeForPick now ->
             let
-                sea =
-                    Sea.fromOpsLog (Settings.desiredRetention context.settings) context.log
+                deck =
+                    Deck.fromOpsLog (Settings.desiredRetention context.settings) context.log
             in
-            case Sea.nextDue context.settings.dailyNewLimit now context.log sea of
+            case Deck.nextDue context.settings.dailyNewLimit now context.log deck of
                 Nothing ->
                     ( Empty, Cmd.none, NoOutMsg )
 

@@ -147,7 +147,7 @@ export function setupTauri(app) {
     const blob = new Blob([json], { type: "application/json" });
 
     const isTouch = window.matchMedia("(pointer: coarse)").matches;
-    const file = new File([blob], "ripple-backup.json", { type: "application/json" });
+    const file = new File([blob], "psi-backup.json", { type: "application/json" });
 
     if (isTouch && navigator.canShare && navigator.canShare({ files: [file] })) {
       try {
@@ -159,7 +159,7 @@ export function setupTauri(app) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "ripple-backup.json";
+    a.download = "psi-backup.json";
     a.click();
     URL.revokeObjectURL(url);
   });

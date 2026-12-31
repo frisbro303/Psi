@@ -1,11 +1,11 @@
-module Sea.SeaTest exposing (suite)
+module DeckTest exposing (suite)
 
 import Expect
 import Ops.Op exposing (Op, OpId(..), OpKind(..))
 import Ops.OpsLog as OpsLog
 import Random
-import Sea.FSRS as FSRS exposing (Rating(..))
-import Sea.Sea as Sea
+import Deck.FSRS as FSRS exposing (Rating(..))
+import Deck
 import Test exposing (Test, describe, test)
 import Time
 import UUID exposing (UUID)
@@ -46,14 +46,14 @@ createCard millis id =
 
 suite : Test
 suite =
-    describe "Sea.Sea"
+    describe "Deck"
         [ test "a freshly created card is immediately due" <|
             \_ ->
                 let
-                    sea =
-                        Sea.fromOpsLog 0.9 (OpsLog.fromList [ createCard 1 card1 ])
+                    deck =
+                        Deck.fromOpsLog 0.9 (OpsLog.fromList [ createCard 1 card1 ])
                 in
-                Sea.nextDue 20 now OpsLog.emptyOpsLog sea
+                Deck.nextDue 20 now OpsLog.emptyOpsLog deck
                     |> Maybe.map .id
                     |> Expect.equal (Just card1)
         , test "a deleted card is never returned" <|
@@ -65,10 +65,10 @@ suite =
                             , op 2 2 (DeleteCard card1)
                             ]
 
-                    sea =
-                        Sea.fromOpsLog 0.9 opsLog
+                    deck =
+                        Deck.fromOpsLog 0.9 opsLog
                 in
-                Sea.nextDue 20 now opsLog sea |> Expect.equal Nothing
+                Deck.nextDue 20 now opsLog deck |> Expect.equal Nothing
         , test "among several due cards, the earliest-due one is picked first" <|
             \_ ->
                 let
@@ -79,10 +79,10 @@ suite =
                             , op 3 3 (DeferCard { id = card1, days = 5 })
                             ]
 
-                    sea =
-                        Sea.fromOpsLog 0.9 opsLog
+                    deck =
+                        Deck.fromOpsLog 0.9 opsLog
                 in
-                Sea.nextDue 20 now opsLog sea
+                Deck.nextDue 20 now opsLog deck
                     |> Maybe.map .id
                     |> Expect.equal (Just card2)
         , test "once the daily new-card limit is hit, only already-introduced cards are offered" <|
@@ -95,10 +95,10 @@ suite =
                             , op 3 3 (ReviewCard { id = card2, rating = Good })
                             ]
 
-                    sea =
-                        Sea.fromOpsLog 0.9 opsLog
+                    deck =
+                        Deck.fromOpsLog 0.9 opsLog
                 in
-                Sea.nextDue 1 now opsLog sea
+                Deck.nextDue 1 now opsLog deck
                     |> Maybe.map .id
                     |> Expect.equal (Just card2)
         , test "introducedCardIds only counts cards with at least one review" <|
@@ -112,12 +112,12 @@ suite =
                             ]
 
                     introduced =
-                        Sea.introducedCardIds opsLog
+                        Deck.introducedCardIds opsLog
 
                     asCard id =
                         { id = id, front = "", back = "", fsrs = FSRS.initialState now, learningStep = Nothing }
                 in
-                ( Sea.isIntroduced introduced (asCard card1), Sea.isIntroduced introduced (asCard card2) )
+                ( Deck.isIntroduced introduced (asCard card1), Deck.isIntroduced introduced (asCard card2) )
                     |> Expect.equal ( False, True )
         , test "newCardsToday counts each card's first review only once" <|
             \_ ->
@@ -129,5 +129,5 @@ suite =
                             , op 3 3 (ReviewCard { id = card1, rating = Good })
                             ]
                 in
-                Sea.newCardsToday now opsLog |> Expect.equal 1
+                Deck.newCardsToday now opsLog |> Expect.equal 1
         ]

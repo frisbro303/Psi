@@ -1,4 +1,4 @@
-module Sea.FSRS exposing
+module Deck.FSRS exposing
     ( Rating(..)
     , State
     , dateOf

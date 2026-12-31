@@ -1,4 +1,4 @@
-module Sea.Settings exposing (Settings, default, desiredRetention, fromOpsLog)
+module Deck.Settings exposing (Settings, default, desiredRetention, fromOpsLog)
 
 import Ops.Op exposing (OpKind(..))
 import Ops.OpsLog as OpsLog exposing (OpsLog)

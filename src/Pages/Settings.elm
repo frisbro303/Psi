@@ -6,7 +6,7 @@ import Html exposing (Html, div, h3, label, option, select, text)
 import Html.Attributes as Attr exposing (class, for, id, selected, type_, value)
 import Html.Events exposing (onBlur, onInput)
 import Ops.Op exposing (Change, OpKind(..))
-import Sea.Settings as Settings exposing (Settings)
+import Deck.Settings as Settings exposing (Settings)
 import Theme exposing (Theme)
 import Typst.Field as Field exposing (Field)
 import Typst.Keymap as Keymap

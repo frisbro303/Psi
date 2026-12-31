@@ -1,38 +1,38 @@
-module Sea.Sea exposing (Sea, fromOpsLog, introducedCardIds, isIntroduced, newCardsToday, nextDue, toList)
+module Deck exposing (Deck, fromOpsLog, introducedCardIds, isIntroduced, newCardsToday, nextDue, toList)
 
 import Dict exposing (Dict)
 import Ops.Op exposing (Op, OpKind(..))
 import Ops.OpsLog as OpsLog exposing (OpsLog)
-import Sea.Card as Card
-import Sea.FSRS as FSRS
+import Deck.Card as Card
+import Deck.FSRS as FSRS
 import Set
 import Time exposing (Posix)
 import UUID
 
 
-type Sea
-    = Sea { cards : Dict String Card.Card }
+type Deck
+    = Deck { cards : Dict String Card.Card }
 
 
-emptySea : Sea
-emptySea =
-    Sea { cards = Dict.empty }
+emptyDeck : Deck
+emptyDeck =
+    Deck { cards = Dict.empty }
 
 
-toList : Sea -> List Card.Card
-toList (Sea { cards }) =
+toList : Deck -> List Card.Card
+toList (Deck { cards }) =
     Dict.values cards
 
 
-getDue : Posix -> Sea -> List Card.Card
-getDue now (Sea { cards }) =
+getDue : Posix -> Deck -> List Card.Card
+getDue now (Deck { cards }) =
     cards
         |> Dict.values
         |> List.filter (Card.isDue now)
 
 
-nextDue : Int -> Posix -> OpsLog -> Sea -> Maybe Card.Card
-nextDue dailyNewLimit now opsLog sea =
+nextDue : Int -> Posix -> OpsLog -> Deck -> Maybe Card.Card
+nextDue dailyNewLimit now opsLog deck =
     let
         allowNewIntroductions =
             newCardsToday now opsLog < dailyNewLimit
@@ -40,7 +40,7 @@ nextDue dailyNewLimit now opsLog sea =
         introduced =
             introducedCardIds opsLog
     in
-    getDue now sea
+    getDue now deck
         |> List.filter (\card -> allowNewIntroductions || isIntroduced introduced card)
         |> List.sortBy (\card -> Time.posixToMillis card.fsrs.due)
         |> List.head
@@ -95,78 +95,78 @@ newCardsToday now opsLog =
         |> List.length
 
 
-getCard : Card.CardId -> Sea -> Maybe Card.Card
-getCard id (Sea { cards }) =
+getCard : Card.CardId -> Deck -> Maybe Card.Card
+getCard id (Deck { cards }) =
     Dict.get (UUID.toString id) cards
 
 
-insertCard : Card.Card -> Sea -> Sea
-insertCard card (Sea sea) =
-    Sea { sea | cards = Dict.insert (UUID.toString card.id) card sea.cards }
+insertCard : Card.Card -> Deck -> Deck
+insertCard card (Deck deck) =
+    Deck { deck | cards = Dict.insert (UUID.toString card.id) card deck.cards }
 
 
-removeCard : Card.CardId -> Sea -> Sea
-removeCard id (Sea sea) =
-    Sea { sea | cards = Dict.remove (UUID.toString id) sea.cards }
+removeCard : Card.CardId -> Deck -> Deck
+removeCard id (Deck deck) =
+    Deck { deck | cards = Dict.remove (UUID.toString id) deck.cards }
 
 
-updateCard : Card.CardId -> (Card.Card -> Card.Card) -> Sea -> Sea
-updateCard id transform sea =
-    case getCard id sea of
+updateCard : Card.CardId -> (Card.Card -> Card.Card) -> Deck -> Deck
+updateCard id transform deck =
+    case getCard id deck of
         Nothing ->
-            sea
+            deck
 
         Just card ->
-            insertCard (transform card) sea
+            insertCard (transform card) deck
 
 
-applyOp : Float -> Op -> Sea -> Sea
-applyOp desiredRetention op sea =
+applyOp : Float -> Op -> Deck -> Deck
+applyOp desiredRetention op deck =
     case op.opKind of
         CreateCard { id, front, back } ->
             insertCard
                 (Card.new id front back op.timeStamp)
-                sea
+                deck
 
         EditCard { id, front, back } ->
             updateCard id
                 (\card -> { card | front = front, back = back })
-                sea
+                deck
 
         DeleteCard id ->
-            removeCard id sea
+            removeCard id deck
 
         ReviewCard { id, rating } ->
             updateCard id
                 (Card.review desiredRetention op.timeStamp rating)
-                sea
+                deck
 
         ResetToLearning id ->
             updateCard id
                 (Card.resetToLearning op.timeStamp)
-                sea
+                deck
 
         DeferCard { id, days } ->
             updateCard id
                 (Card.defer days op.timeStamp)
-                sea
+                deck
 
         SetPreamble _ ->
-            sea
+            deck
 
         SetRetention _ ->
-            sea
+            deck
 
         SetDailyNewLimit _ ->
-            sea
+            deck
 
         SetDeferDays _ ->
-            sea
+            deck
 
         AddImage _ ->
-            sea
+            deck
 
 
-fromOpsLog : Float -> OpsLog -> Sea
+fromOpsLog : Float -> OpsLog -> Deck
 fromOpsLog desiredRetention opsLog =
-    OpsLog.foldl (applyOp desiredRetention) emptySea opsLog
+    OpsLog.foldl (applyOp desiredRetention) emptyDeck opsLog

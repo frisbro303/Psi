@@ -1,6 +1,6 @@
-module Sea.Learning exposing (Outcome(..), advance, initialStep)
+module Deck.Learning exposing (Outcome(..), advance, initialStep)
 
-import Sea.FSRS exposing (Rating(..))
+import Deck.FSRS exposing (Rating(..))
 import Time exposing (Posix)
 
 
