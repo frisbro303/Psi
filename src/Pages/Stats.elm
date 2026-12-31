@@ -1,12 +1,13 @@
 module Pages.Stats exposing (Model, Msg, init, requestSummary, update, view)
 
+import Context exposing (Context)
 import Html exposing (Html, div, h3, option, p, select, text)
 import Html.Attributes exposing (class, selected, value)
 import Html.Events exposing (onInput)
-import Ops.OpsLog exposing (OpsLog)
 import Pages.Stats.Charts as Charts
 import Pages.Stats.Data as Data exposing (Forecast, History, Summary)
-import Sea.Sea exposing (Sea)
+import Sea.Sea as Sea
+import Sea.Settings as Settings
 import Task
 import Time
 
@@ -53,12 +54,19 @@ type Msg
     | GotTimeForForecast Int Time.Posix
 
 
-update : Int -> OpsLog -> Sea -> Msg -> Model -> ( Model, Cmd Msg )
-update dailyNewLimit opsLog sea msg model =
+update : Context -> Msg -> Model -> ( Model, Cmd Msg )
+update context msg model =
+    let
+        opsLog =
+            context.log
+
+        sea =
+            Sea.fromOpsLog (Settings.desiredRetention context.settings) opsLog
+    in
     case msg of
         GotTimeForSummary now ->
             ( Loaded
-                { summary = Data.summarize dailyNewLimit now opsLog sea
+                { summary = Data.summarize context.settings.dailyNewLimit now opsLog sea
                 , historyDays = defaultHistoryDays
                 , history = Data.history now defaultHistoryDays opsLog
                 , forecastDays = defaultForecastDays

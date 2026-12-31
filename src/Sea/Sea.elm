@@ -166,6 +166,12 @@ applyOp desiredRetention op sea =
         SetRetention _ ->
             sea
 
+        SetDailyNewLimit _ ->
+            sea
+
+        SetDeferDays _ ->
+            sea
+
         AddImage _ ->
             sea
 

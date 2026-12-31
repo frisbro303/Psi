@@ -2,31 +2,31 @@ module Main exposing (main)
 
 import Browser
 import Browser.Events
+import Context exposing (Context)
 import Data
-import Html exposing (Html, a, button, div, h3, span, text)
-import Html.Attributes exposing (attribute, class, classList, href, rel, target)
+import Device exposing (Device)
+import Frame
+import Html exposing (Html, button, div, h3, text)
+import Html.Attributes exposing (class)
 import Html.Events exposing (onClick)
 import Json.Decode as Decode
 import Json.Encode as Encode
-import List.Extra
+import Keys
 import Local.Store as Store
-import LucideIcons
-import Ops.Op as Op
-import Ops.OpsLog as OpsLog exposing (OpsLog)
+import Ops.Op as Op exposing (Change)
+import Ops.OpsLog as OpsLog
 import Page exposing (Page)
 import Pages.Add as Add
 import Pages.Review as Review
 import Pages.Settings as Settings
 import Pages.Stats as Stats
-import Sea.FSRS exposing (Rating(..))
-import Sea.Sea as Sea
-import Svg.Attributes exposing (height, width)
 import Sync.AccountSettings as AccountSettings
 import Sync.Auth as Auth
 import Sync.LocalOps as LocalOps
 import Sync.Session as Session exposing (Session, SessionUpdate(..))
 import Sync.SessionLifecycle as SessionLifecycle
 import Task
+import Theme
 import Time
 
 
@@ -35,6 +35,8 @@ type alias Model =
     , accountSettings : AccountSettings.Model
     , session : Maybe Session
     , localOps : LocalOps.Model
+    , device : Device
+    , context : Context
     , add : Add.Model
     , review : Review.Model
     , stats : Stats.Model
@@ -53,200 +55,261 @@ type Msg
     | ReviewMsg Review.Msg
     | StatsMsg Stats.Msg
     | SettingsMsg Settings.Msg
+    | Stamped Change Time.Posix
     | PageToggled Page
-    | KeyPressed KeyEvent
+    | KeyPressed Keys.Key
     | ExportDataClicked
     | ImportDataClicked
     | GotImportedJson String
-    | GotTimeForPreambleOp String Time.Posix
-    | GotTimeForRetentionOp Int Time.Posix
-
-
-type alias KeyEvent =
-    { key : String
-    , meta : Bool
-    , isTextInput : Bool
-    }
 
 
 main : Program () Model Msg
 main =
     Browser.element
-        { init =
-            \_ ->
-                let
-                    ( localOpsModel, localOpsCmd ) =
-                        LocalOps.init
-
-                    ( statsModel, statsCmd ) =
-                        Stats.init
-                in
-                ( { auth = Auth.init
-                  , accountSettings = AccountSettings.init
-                  , session = Nothing
-                  , localOps = localOpsModel
-                  , add = Add.init (typstPreamble localOpsModel) (OpsLog.latestImages localOpsModel)
-                  , review = Review.init
-                  , stats = statsModel
-                  , settings = Settings.default
-                  , page = Page.Review
-                  , syncError = Nothing
-                  }
-                , Cmd.batch
-                    [ Session.request
-                    , Settings.request
-                    , Cmd.map LocalOpsMsg localOpsCmd
-                    , Cmd.map ReviewMsg Review.requestPick
-                    , Cmd.map StatsMsg statsCmd
-                    ]
-                )
+        { init = \_ -> init
         , view = view
         , update = update
         , subscriptions = subscriptions
         }
 
 
+init : ( Model, Cmd Msg )
+init =
+    let
+        ( localOpsModel, localOpsCmd ) =
+            LocalOps.init
+
+        ( statsModel, statsCmd ) =
+            Stats.init
+
+        context =
+            Context.fromLog Device.default localOpsModel
+    in
+    ( { auth = Auth.init
+      , accountSettings = AccountSettings.init
+      , session = Nothing
+      , localOps = localOpsModel
+      , device = Device.default
+      , context = context
+      , add = Add.init context
+      , review = Review.init
+      , stats = statsModel
+      , settings = Settings.default
+      , page = Page.Review
+      , syncError = Nothing
+      }
+    , Cmd.batch
+        [ Session.request
+        , Device.request
+        , Cmd.map LocalOpsMsg localOpsCmd
+        , Cmd.map ReviewMsg Review.requestPick
+        , Cmd.map StatsMsg statsCmd
+        ]
+    )
+
+
+refresh : Model -> ( Model, Cmd Msg )
+refresh model =
+    let
+        context =
+            Context.fromLog model.device model.localOps
+
+        refreshed =
+            { model | context = context }
+    in
+    if context.preamble == model.context.preamble then
+        ( refreshed, Cmd.none )
+
+    else
+        toEditors (Add.preambleChanged context.preamble) (Review.preambleChanged context.preamble) refreshed
+
+
+toEditors : Add.Msg -> Review.Msg -> Model -> ( Model, Cmd Msg )
+toEditors addMsg reviewMsg model =
+    let
+        ( afterAdd, addCmd ) =
+            updateAdd addMsg model
+
+        ( afterReview, reviewCmd ) =
+            updateReview reviewMsg afterAdd
+    in
+    ( afterReview, Cmd.batch [ addCmd, reviewCmd ] )
+
+
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
-    let
-        ( newModel, cmd ) =
-            updateInner msg model
-    in
-    if opsLogMayHaveChangedExternally msg then
-        let
-            ( retentionModel, retentionCmd ) =
-                syncRetentionFromOps newModel
-
-            ( syncedModel, preambleCmd ) =
-                pushPreambleIfChanged model retentionModel
-        in
-        ( syncedModel, Cmd.batch [ cmd, retentionCmd, preambleCmd ] )
-
-    else
-        case msg of
-            GotTimeForPreambleOp _ _ ->
-                let
-                    ( syncedModel, preambleCmd ) =
-                        pushPreambleIfChanged model newModel
-                in
-                ( syncedModel, Cmd.batch [ cmd, preambleCmd ] )
-
-            _ ->
-                ( newModel, cmd )
-
-
-{-| Editors hold the preamble they compile with, so hand them the new one
-whenever the latest SetPreamble op changes.
--}
-pushPreambleIfChanged : Model -> Model -> ( Model, Cmd Msg )
-pushPreambleIfChanged oldModel newModel =
-    let
-        preamble =
-            typstPreamble newModel.localOps
-    in
-    if preamble == typstPreamble oldModel.localOps then
-        ( newModel, Cmd.none )
-
-    else
-        let
-            ( modelAfterAdd, addCmd ) =
-                handleAddMsg (Add.preambleChanged preamble) newModel
-
-            ( modelAfterReview, reviewCmd ) =
-                handleReviewMsg (Review.preambleChanged preamble) modelAfterAdd
-        in
-        ( modelAfterReview, Cmd.batch [ addCmd, reviewCmd ] )
-
-
-opsLogMayHaveChangedExternally : Msg -> Bool
-opsLogMayHaveChangedExternally msg =
     case msg of
-        LocalOpsMsg _ ->
-            True
+        AuthMsg authMsg ->
+            let
+                ( authModel, cmd, sessionUpdate ) =
+                    Auth.update authMsg model.auth
 
-        GotImportedJson _ ->
-            True
+                ( updated, sessionCmd ) =
+                    applySession sessionUpdate { model | auth = authModel }
+            in
+            ( updated, Cmd.batch [ Cmd.map AuthMsg cmd, sessionCmd ] )
+
+        AccountSettingsMsg accountSettingsMsg ->
+            let
+                ( accountSettingsModel, cmd, sessionUpdate ) =
+                    AccountSettings.update accountSettingsMsg model.accountSettings
+
+                ( updated, sessionCmd ) =
+                    applySession sessionUpdate { model | accountSettings = accountSettingsModel }
+            in
+            ( updated, Cmd.batch [ Cmd.map AccountSettingsMsg cmd, sessionCmd ] )
+
+        StoreLoaded loadedKey value ->
+            case ( Session.decodeFromStore loadedKey value, Device.decodeFromStore loadedKey value ) of
+                ( Just session, _ ) ->
+                    let
+                        ( updated, sessionCmd ) =
+                            applySession (SessionEstablished session) model
+                    in
+                    ( updated, Cmd.batch [ sessionCmd, Cmd.map AuthMsg (Auth.refresh session.refreshToken) ] )
+
+                ( Nothing, Just device ) ->
+                    let
+                        ( refreshed, refreshCmd ) =
+                            refresh { model | device = device }
+                    in
+                    ( refreshed, Cmd.batch [ Theme.setTheme device.theme, refreshCmd ] )
+
+                ( Nothing, Nothing ) ->
+                    ( model, Cmd.none )
+
+        LocalOpsMsg localOpsMsg ->
+            let
+                ( localOpsModel, cmd, syncStatus ) =
+                    LocalOps.update model.session localOpsMsg model.localOps
+            in
+            logChanged localOpsModel (Cmd.map LocalOpsMsg cmd) (withSyncStatus syncStatus model)
+
+        AddMsg addMsg ->
+            updateAdd addMsg model
+
+        ReviewMsg reviewMsg ->
+            updateReview reviewMsg model
+
+        StatsMsg statsMsg ->
+            let
+                ( statsModel, statsCmd ) =
+                    Stats.update model.context statsMsg model.stats
+            in
+            ( { model | stats = statsModel }, Cmd.map StatsMsg statsCmd )
+
+        SettingsMsg settingsMsg ->
+            let
+                ( settingsModel, settingsCmd, outMsg ) =
+                    Settings.update settingsMsg model.settings
+
+                ( updated, outCmd ) =
+                    case outMsg of
+                        Settings.NoOutMsg ->
+                            ( model, Cmd.none )
+
+                        Settings.Record change ->
+                            ( model, record change )
+
+                        Settings.ThemeChosen theme ->
+                            let
+                                device =
+                                    model.device
+
+                                ( themed, editorsCmd ) =
+                                    toEditors Add.themeChanged Review.themeChanged { model | device = { device | theme = theme } }
+                            in
+                            ( themed, Cmd.batch [ Theme.setTheme theme, Device.save themed.device, editorsCmd ] )
+            in
+            ( { updated | settings = settingsModel }, Cmd.batch [ Cmd.map SettingsMsg settingsCmd, outCmd ] )
+
+        Stamped change now ->
+            let
+                ( localOpsModel, cmd ) =
+                    LocalOps.insertNewOp model.session (Op.stamp now change) model.localOps
+            in
+            logChanged localOpsModel (Cmd.map LocalOpsMsg cmd) ( model, Cmd.none )
+
+        PageToggled page ->
+            togglePage page model
+
+        KeyPressed key ->
+            case Keys.action model.page (Review.isRevealed model.review) key of
+                Keys.NoAction ->
+                    ( model, Cmd.none )
+
+                Keys.Toggle page ->
+                    togglePage page model
+
+                Keys.ToReview reviewMsg ->
+                    updateReview reviewMsg model
+
+                Keys.ToAdd addMsg ->
+                    updateAdd addMsg model
+
+        ExportDataClicked ->
+            ( model, Data.exportData (Encode.list Op.encoder (OpsLog.toList model.localOps)) )
+
+        ImportDataClicked ->
+            ( model, Data.requestImport )
+
+        GotImportedJson raw ->
+            case Decode.decodeString Op.listDecoder raw of
+                Ok ops ->
+                    let
+                        ( localOpsModel, cmd, syncStatus ) =
+                            LocalOps.update model.session (LocalOps.ImportedOps (OpsLog.fromList ops)) model.localOps
+                    in
+                    logChanged localOpsModel (Cmd.map LocalOpsMsg cmd) (withSyncStatus syncStatus model)
+
+                Err _ ->
+                    ( model, Cmd.none )
+
+
+record : Change -> Cmd Msg
+record change =
+    Task.perform (Stamped change) Time.now
+
+
+logChanged : LocalOps.Model -> Cmd Msg -> ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
+logChanged localOpsModel cmd ( model, statusCmd ) =
+    let
+        ( refreshed, refreshCmd ) =
+            refresh { model | localOps = localOpsModel }
+    in
+    ( refreshed, Cmd.batch [ cmd, statusCmd, refreshCmd, pickIfIdle refreshed.review ] )
+
+
+applySession : SessionUpdate -> Model -> ( Model, Cmd Msg )
+applySession sessionUpdate model =
+    let
+        ( updated, localOpsCmd ) =
+            SessionLifecycle.apply sessionUpdate model
+    in
+    case sessionUpdate of
+        SessionCleared ->
+            let
+                ( statsModel, statsCmd ) =
+                    Stats.init
+
+                ( refreshed, refreshCmd ) =
+                    refresh { updated | review = Review.init, stats = statsModel }
+            in
+            ( refreshed
+            , Cmd.batch
+                [ Cmd.map LocalOpsMsg localOpsCmd
+                , refreshCmd
+                , Cmd.map ReviewMsg Review.requestPick
+                , Cmd.map StatsMsg statsCmd
+                ]
+            )
 
         _ ->
-            False
+            ( updated, Cmd.map LocalOpsMsg localOpsCmd )
 
 
-latestOpValue : (Op.OpKind -> Maybe a) -> OpsLog -> Maybe a
-latestOpValue extract opsLog =
-    OpsLog.foldl
-        (\op acc ->
-            case extract op.opKind of
-                Just value ->
-                    case acc of
-                        Just ( t, _ ) ->
-                            if Time.posixToMillis op.timeStamp > Time.posixToMillis t then
-                                Just ( op.timeStamp, value )
-
-                            else
-                                acc
-
-                        Nothing ->
-                            Just ( op.timeStamp, value )
-
-                Nothing ->
-                    acc
-        )
-        Nothing
-        opsLog
-        |> Maybe.map Tuple.second
-
-
-latestPreamble : OpsLog -> Maybe String
-latestPreamble =
-    latestOpValue
-        (\opKind ->
-            case opKind of
-                Op.SetPreamble preamble ->
-                    Just preamble
-
-                _ ->
-                    Nothing
-        )
-
-
-typstPreamble : OpsLog -> String
-typstPreamble =
-    latestPreamble >> Maybe.withDefault ""
-
-
-latestRetention : OpsLog -> Maybe Int
-latestRetention =
-    latestOpValue
-        (\opKind ->
-            case opKind of
-                Op.SetRetention retentionPercent ->
-                    Just retentionPercent
-
-                _ ->
-                    Nothing
-        )
-
-
-syncRetentionFromOps : Model -> ( Model, Cmd Msg )
-syncRetentionFromOps model =
-    case latestRetention model.localOps of
-        Just retentionPercent ->
-            if retentionPercent == model.settings.retentionPercent then
-                ( model, Cmd.none )
-
-            else
-                let
-                    ( settingsModel, settingsCmd ) =
-                        Settings.applySyncedRetention retentionPercent model.settings
-                in
-                ( { model | settings = settingsModel }, Cmd.map SettingsMsg settingsCmd )
-
-        Nothing ->
-            ( model, Cmd.none )
-
-
-applySyncStatus : LocalOps.SyncStatus -> Model -> ( Model, Cmd Msg )
-applySyncStatus status model =
+withSyncStatus : LocalOps.SyncStatus -> Model -> ( Model, Cmd Msg )
+withSyncStatus status model =
     case status of
         LocalOps.NoStatusChange ->
             ( model, Cmd.none )
@@ -268,326 +331,127 @@ applySyncStatus status model =
             ( { model | syncError = Nothing }, Cmd.none )
 
 
-updateInner : Msg -> Model -> ( Model, Cmd Msg )
-updateInner msg model =
-    case msg of
-        AuthMsg authMsg ->
-            let
-                ( authModel, cmd, sessionUpdate ) =
-                    Auth.update authMsg model.auth
-
-                ( updatedModel, localOpsCmd ) =
-                    SessionLifecycle.apply sessionUpdate { model | auth = authModel }
-
-                ( finalModel, resetCmd ) =
-                    case sessionUpdate of
-                        SessionCleared ->
-                            resetAfterLogout updatedModel
-
-                        _ ->
-                            ( updatedModel, Cmd.none )
-            in
-            ( finalModel
-            , Cmd.batch [ Cmd.map AuthMsg cmd, Cmd.map LocalOpsMsg localOpsCmd, resetCmd ]
-            )
-
-        AccountSettingsMsg accountSettingsMsg ->
-            let
-                ( accountSettingsModel, cmd, sessionUpdate ) =
-                    AccountSettings.update accountSettingsMsg model.accountSettings
-
-                ( updatedModel, localOpsCmd ) =
-                    SessionLifecycle.apply sessionUpdate { model | accountSettings = accountSettingsModel }
-
-                ( finalModel, resetCmd ) =
-                    case sessionUpdate of
-                        SessionCleared ->
-                            resetAfterLogout updatedModel
-
-                        _ ->
-                            ( updatedModel, Cmd.none )
-            in
-            ( finalModel
-            , Cmd.batch [ Cmd.map AccountSettingsMsg cmd, Cmd.map LocalOpsMsg localOpsCmd, resetCmd ]
-            )
-
-        StoreLoaded loadedKey value ->
-            case Session.decodeFromStore loadedKey value of
-                Just session ->
-                    let
-                        ( updatedModel, localOpsCmd ) =
-                            SessionLifecycle.apply (SessionEstablished session) model
-                    in
-                    ( updatedModel
-                    , Cmd.batch
-                        [ Cmd.map LocalOpsMsg localOpsCmd
-                        , Cmd.map AuthMsg (Auth.refresh session.refreshToken)
-                        ]
-                    )
-
-                Nothing ->
-                    case Settings.decodeFromStore loadedKey value of
-                        Just ( settings, settingsCmd ) ->
-                            ( { model | settings = settings }, Cmd.map SettingsMsg settingsCmd )
-
-                        Nothing ->
-                            ( model, Cmd.none )
-
-        LocalOpsMsg localOpsMsg ->
-            let
-                ( localOpsModel, cmd, syncStatus ) =
-                    LocalOps.update model.session localOpsMsg model.localOps
-
-                ( updatedModel, statusCmd ) =
-                    applySyncStatus syncStatus { model | localOps = localOpsModel }
-            in
-            ( updatedModel
-            , Cmd.batch [ Cmd.map LocalOpsMsg cmd, statusCmd, pickIfIdle model.review ]
-            )
-
-        AddMsg addMsg ->
-            handleAddMsg addMsg model
-
-        ReviewMsg reviewMsg ->
-            handleReviewMsg reviewMsg model
-
-        StatsMsg statsMsg ->
-            let
-                sea =
-                    Sea.fromOpsLog (Settings.desiredRetention model.settings) model.localOps
-
-                ( statsModel, statsCmd ) =
-                    Stats.update (Settings.dailyNewLimit model.settings) model.localOps sea statsMsg model.stats
-            in
-            ( { model | stats = statsModel }, Cmd.map StatsMsg statsCmd )
-
-        SettingsMsg settingsMsg ->
-            let
-                ( settingsModel, settingsCmd, syncUpdate ) =
-                    Settings.update settingsMsg model.settings
-
-                themeChanged =
-                    settingsModel.theme /= model.settings.theme
-
-                opCmd =
-                    case syncUpdate of
-                        Settings.RetentionCommitted retentionPercent ->
-                            if Just retentionPercent == latestRetention model.localOps then
-                                Cmd.none
-
-                            else
-                                Task.perform (GotTimeForRetentionOp retentionPercent) Time.now
-
-                        Settings.NoSyncUpdate ->
-                            Cmd.none
-
-                modelAfterSettings =
-                    { model | settings = settingsModel }
-
-                ( modelAfterTheme, themeCmd ) =
-                    if themeChanged then
-                        let
-                            ( modelAfterAdd, addCmd ) =
-                                handleAddMsg Add.themeChanged modelAfterSettings
-
-                            ( modelAfterReview, reviewCmd ) =
-                                handleReviewMsg Review.themeChanged modelAfterAdd
-                        in
-                        ( modelAfterReview, Cmd.batch [ addCmd, reviewCmd ] )
-
-                    else
-                        ( modelAfterSettings, Cmd.none )
-            in
-            ( modelAfterTheme
-            , Cmd.batch [ Cmd.map SettingsMsg settingsCmd, opCmd, themeCmd ]
-            )
-
-        GotTimeForPreambleOp preamble now ->
-            let
-                op =
-                    { id = Op.newId now, timeStamp = now, opKind = Op.SetPreamble preamble }
-
-                ( localOpsModel, cmd ) =
-                    LocalOps.insertNewOp model.session op model.localOps
-            in
-            ( { model | localOps = localOpsModel }, Cmd.map LocalOpsMsg cmd )
-
-        GotTimeForRetentionOp retentionPercent now ->
-            let
-                op =
-                    { id = Op.newId now, timeStamp = now, opKind = Op.SetRetention retentionPercent }
-
-                ( localOpsModel, cmd ) =
-                    LocalOps.insertNewOp model.session op model.localOps
-            in
-            ( { model | localOps = localOpsModel }, Cmd.map LocalOpsMsg cmd )
-
-        PageToggled page ->
-            togglePage page model
-
-        KeyPressed event ->
-            handleKeyPressed event model
-
-        ExportDataClicked ->
-            ( model, Data.exportData (Encode.list Op.encoder (OpsLog.toList model.localOps)) )
-
-        ImportDataClicked ->
-            ( model, Data.requestImport )
-
-        GotImportedJson raw ->
-            case Decode.decodeString (Decode.list Op.decoder) raw of
-                Ok ops ->
-                    let
-                        ( localOpsModel, cmd, syncStatus ) =
-                            LocalOps.update model.session (LocalOps.ImportedOps (OpsLog.fromList ops)) model.localOps
-
-                        ( updatedModel, statusCmd ) =
-                            applySyncStatus syncStatus { model | localOps = localOpsModel }
-                    in
-                    ( updatedModel, Cmd.batch [ Cmd.map LocalOpsMsg cmd, statusCmd ] )
-
-                Err _ ->
-                    ( model, Cmd.none )
-
-
-handleAddMsg : Add.Msg -> Model -> ( Model, Cmd Msg )
-handleAddMsg addMsg model =
+updateAdd : Add.Msg -> Model -> ( Model, Cmd Msg )
+updateAdd addMsg model =
     let
         ( addModel, addCmd, outMsg ) =
             Add.update addMsg model.add
 
-        ( afterOutModel, outCmd ) =
+        ( updated, outCmd ) =
             case outMsg of
                 Add.NoOutMsg ->
                     ( model, Cmd.none )
 
-                Add.Submitted op ->
-                    let
-                        ( localOpsModel, localOpsCmd ) =
-                            LocalOps.insertNewOp model.session op model.localOps
-                    in
-                    ( { model | localOps = localOpsModel, page = Page.Review }
-                    , Cmd.batch [ Cmd.map LocalOpsMsg localOpsCmd, pickIfIdle model.review ]
-                    )
+                Add.Record change ->
+                    ( model, record change )
+
+                Add.Submitted change ->
+                    ( { model | page = Page.Review }, record change )
 
                 Add.Canceled ->
                     ( { model | page = Page.Review }, pickIfIdle model.review )
-
-                Add.ImagePersisted op ->
-                    let
-                        ( localOpsModel, localOpsCmd ) =
-                            LocalOps.insertNewOp model.session op model.localOps
-                    in
-                    ( { model | localOps = localOpsModel }, Cmd.map LocalOpsMsg localOpsCmd )
     in
-    ( { afterOutModel | add = addModel }
-    , Cmd.batch [ Cmd.map AddMsg addCmd, outCmd ]
-    )
+    ( { updated | add = addModel }, Cmd.batch [ Cmd.map AddMsg addCmd, outCmd ] )
 
 
-handleReviewMsg : Review.Msg -> Model -> ( Model, Cmd Msg )
-handleReviewMsg reviewMsg model =
+updateReview : Review.Msg -> Model -> ( Model, Cmd Msg )
+updateReview reviewMsg model =
     let
         ( reviewModel, reviewCmd, outMsg ) =
-            Review.update (typstPreamble model.localOps) (Settings.dailyNewLimit model.settings) (Settings.deferDays model.settings) (Settings.desiredRetention model.settings) model.localOps reviewMsg model.review
+            Review.update model.context reviewMsg model.review
 
-        ( afterOutModel, outCmd ) =
+        ( updated, outCmd ) =
             case outMsg of
                 Review.NoOutMsg ->
                     ( model, Cmd.none )
 
-                Review.Submitted op ->
-                    let
-                        ( localOpsModel, localOpsCmd ) =
-                            LocalOps.insertNewOp model.session op model.localOps
-                    in
-                    ( { model | localOps = localOpsModel }, Cmd.map LocalOpsMsg localOpsCmd )
+                Review.Record change ->
+                    ( model, record change )
 
                 Review.AddRequested ->
                     ( { model | page = Page.Add }, Cmd.none )
 
                 Review.LoginRequested ->
                     ( { model | page = Page.Account }, Cmd.none )
-
-                Review.ImagePersisted op ->
-                    let
-                        ( localOpsModel, localOpsCmd ) =
-                            LocalOps.insertNewOp model.session op model.localOps
-                    in
-                    ( { model | localOps = localOpsModel }, Cmd.map LocalOpsMsg localOpsCmd )
     in
-    ( { afterOutModel | review = reviewModel }
-    , Cmd.batch [ Cmd.map ReviewMsg reviewCmd, outCmd ]
-    )
+    ( { updated | review = reviewModel }, Cmd.batch [ Cmd.map ReviewMsg reviewCmd, outCmd ] )
 
 
 togglePage : Page -> Model -> ( Model, Cmd Msg )
 togglePage page model =
     let
-        togglingOff =
-            model.page == page
-
         newPage =
-            if togglingOff then
+            if model.page == page then
                 Page.Review
 
             else
                 page
 
-        newAdd =
-            if togglingOff && model.page == Page.Add then
-                Add.init (typstPreamble model.localOps) (OpsLog.latestImages model.localOps)
+        ( left, leaveCmd ) =
+            leave model.page { model | page = newPage }
 
-            else
-                model.add
+        ( entered, enterCmd ) =
+            enter newPage left
+    in
+    ( entered, Cmd.batch [ leaveCmd, enterCmd ] )
 
-        pageCmd =
-            case newPage of
-                Page.Review ->
-                    pickIfIdle model.review
 
-                Page.Stats ->
-                    Cmd.map StatsMsg Stats.requestSummary
-
-                Page.Account ->
-                    Cmd.map LocalOpsMsg (LocalOps.requestSync model.session model.localOps)
-
-                _ ->
-                    Cmd.none
-
-        ( modelWithSettings, settingsCmd ) =
-            if newPage == Page.Settings then
-                enterSettings model
-
-            else if model.page == Page.Settings then
-                ( model, leaveSettings model )
+leave : Page -> Model -> ( Model, Cmd Msg )
+leave page model =
+    case page of
+        Page.Add ->
+            if model.page == Page.Review then
+                ( { model | add = Add.init model.context }, Cmd.none )
 
             else
                 ( model, Cmd.none )
-    in
-    ( { modelWithSettings | page = newPage, add = newAdd }, Cmd.batch [ pageCmd, settingsCmd ] )
+
+        Page.Settings ->
+            let
+                draft =
+                    Settings.preambleDraft model.settings
+
+                device =
+                    model.device
+            in
+            if draft == model.context.preamble then
+                ( model, Cmd.none )
+
+            else
+                let
+                    withDraft =
+                        { device | preamble = Just draft }
+
+                    ( refreshed, refreshCmd ) =
+                        refresh { model | device = withDraft }
+                in
+                ( refreshed, Cmd.batch [ Device.save withDraft, refreshCmd ] )
+
+        _ ->
+            ( model, Cmd.none )
 
 
-enterSettings : Model -> ( Model, Cmd Msg )
-enterSettings model =
-    let
-        ( settingsModel, settingsCmd ) =
-            Settings.openPreamble (typstPreamble model.localOps) model.settings
-    in
-    ( { model | settings = settingsModel }, Cmd.map SettingsMsg settingsCmd )
+enter : Page -> Model -> ( Model, Cmd Msg )
+enter page model =
+    case page of
+        Page.Review ->
+            ( model, pickIfIdle model.review )
 
+        Page.Stats ->
+            ( model, Cmd.map StatsMsg Stats.requestSummary )
 
-leaveSettings : Model -> Cmd Msg
-leaveSettings model =
-    let
-        draft =
-            Settings.preambleDraft model.settings
-    in
-    if draft == typstPreamble model.localOps then
-        Cmd.none
+        Page.Account ->
+            ( model, Cmd.map LocalOpsMsg (LocalOps.requestSync model.session model.localOps) )
 
-    else
-        Task.perform (GotTimeForPreambleOp draft) Time.now
+        Page.Settings ->
+            let
+                ( settingsModel, settingsCmd ) =
+                    Settings.open model.context model.device model.settings
+            in
+            ( { model | settings = settingsModel }, Cmd.map SettingsMsg settingsCmd )
+
+        _ ->
+            ( model, Cmd.none )
 
 
 pickIfIdle : Review.Model -> Cmd Msg
@@ -599,223 +463,42 @@ pickIfIdle reviewModel =
         Cmd.none
 
 
-resetAfterLogout : Model -> ( Model, Cmd Msg )
-resetAfterLogout model =
-    let
-        ( statsModel, statsCmd ) =
-            Stats.init
-    in
-    ( { model | review = Review.init, stats = statsModel }
-    , Cmd.batch [ Cmd.map ReviewMsg Review.requestPick, Cmd.map StatsMsg statsCmd ]
-    )
-
-
-handleKeyPressed : KeyEvent -> Model -> ( Model, Cmd Msg )
-handleKeyPressed event model =
-    if event.isTextInput then
-        ( model, Cmd.none )
-
-    else if event.meta then
-        handleMetaKey event.key model
-
-    else if event.key == "Escape" then
-        togglePage Page.Review model
-
-    else if model.page == Page.Review then
-        handleReviewKey event.key model
-
-    else if model.page == Page.Add then
-        handleAddKey event.key model
-
-    else
-        ( model, Cmd.none )
-
-
-handleMetaKey : String -> Model -> ( Model, Cmd Msg )
-handleMetaKey key model =
-    case String.toInt key |> Maybe.andThen (\n -> List.Extra.getAt (n - 1) Page.toggleable) of
-        Just page ->
-            togglePage page model
-
-        Nothing ->
-            ( model, Cmd.none )
-
-
-handleAddKey : String -> Model -> ( Model, Cmd Msg )
-handleAddKey key model =
-    case key of
-        "i" ->
-            handleAddMsg Add.editFront model
-
-        "o" ->
-            handleAddMsg Add.editBack model
-
-        _ ->
-            ( model, Cmd.none )
-
-
-handleReviewKey : String -> Model -> ( Model, Cmd Msg )
-handleReviewKey key model =
-    let
-        revealed =
-            Review.isRevealed model.review
-    in
-    case key of
-        " " ->
-            handleReviewMsg
-                (if revealed then
-                    Review.rate Good
-
-                 else
-                    Review.reveal
-                )
-                model
-
-        "Enter" ->
-            if revealed then
-                ( model, Cmd.none )
-
-            else
-                handleReviewMsg Review.reveal model
-
-        "1" ->
-            rateIfRevealed revealed Again model
-
-        "2" ->
-            rateIfRevealed revealed Hard model
-
-        "3" ->
-            rateIfRevealed revealed Good model
-
-        "4" ->
-            rateIfRevealed revealed Easy model
-
-        "i" ->
-            handleReviewMsg Review.editFront model
-
-        "o" ->
-            if revealed then
-                handleReviewMsg Review.editBack model
-
-            else
-                ( model, Cmd.none )
-
-        _ ->
-            ( model, Cmd.none )
-
-
-rateIfRevealed : Bool -> Rating -> Model -> ( Model, Cmd Msg )
-rateIfRevealed revealed rating model =
-    if revealed then
-        handleReviewMsg (Review.rate rating) model
-
-    else
-        ( model, Cmd.none )
-
-
 view : Model -> Html Msg
 view model =
     div [ class "app" ]
-        [ pageBar model
+        [ Frame.pageBar PageToggled model.page (accountStatus model)
         , div [ class "page-content" ] [ pageContent model ]
-        , settingsSupportBar model
-        , fixedBottomActions model
-        ]
+        , if model.page == Page.Settings then
+            Frame.supportBar
 
-
-fixedBottomActions : Model -> Html Msg
-fixedBottomActions model =
-    case model.page of
-        Page.Review ->
-            div [ class "review-fixed-bottom" ]
-                [ Html.map ReviewMsg (Review.viewActions model.review) ]
-
-        _ ->
+          else
             text ""
+        , if model.page == Page.Review then
+            div [ class "review-fixed-bottom" ] [ Html.map ReviewMsg (Review.viewActions model.review) ]
 
-
-pageBar : Model -> Html Msg
-pageBar model =
-    div [ class "page-bar", attribute "data-tauri-drag-region" "true" ]
-        (List.map (pageIcon model) Page.toggleable)
-
-
-type AccountStatus
-    = StatusHidden
-    | StatusOk
-    | StatusError String
-
-
-accountStatus : Model -> AccountStatus
-accountStatus model =
-    case model.session of
-        Nothing ->
-            StatusHidden
-
-        Just _ ->
-            case model.syncError of
-                Nothing ->
-                    StatusOk
-
-                Just message ->
-                    StatusError message
-
-
-pageIcon : Model -> Page -> Html Msg
-pageIcon model page =
-    let
-        status =
-            if page == Page.Account then
-                accountStatus model
-
-            else
-                StatusHidden
-    in
-    button
-        [ class "page-icon"
-        , classList [ ( "page-icon-active", model.page == page ) ]
-        , onClick (PageToggled page)
+          else
+            text ""
         ]
-        ([ Page.icon page
-         , span [ class "tooltip" ] [ text (pageTooltip status page) ]
-         ]
-            ++ (case status of
-                    StatusHidden ->
-                        []
-
-                    StatusOk ->
-                        [ span [ class "page-icon-dot page-icon-dot--ok" ] [] ]
-
-                    StatusError _ ->
-                        [ span [ class "page-icon-dot page-icon-dot--error" ] [] ]
-               )
-        )
 
 
-pageTooltip : AccountStatus -> Page -> String
-pageTooltip status page =
-    let
-        label =
-            case Page.shortcutLabel page of
-                Just shortcut ->
-                    Page.label page ++ " (" ++ shortcut ++ ")"
+accountStatus : Model -> Frame.Status
+accountStatus model =
+    case ( model.session, model.syncError ) of
+        ( Nothing, _ ) ->
+            Frame.StatusHidden
 
-                Nothing ->
-                    Page.label page
-    in
-    case status of
-        StatusError message ->
-            label ++ " — " ++ message
+        ( Just _, Nothing ) ->
+            Frame.StatusOk
 
-        _ ->
-            label
+        ( Just _, Just message ) ->
+            Frame.StatusError message
 
 
 pageContent : Model -> Html Msg
 pageContent model =
     case model.page of
         Page.Review ->
-            Html.map ReviewMsg (Review.view (Settings.deferDays model.settings) (model.session /= Nothing) model.review)
+            Html.map ReviewMsg (Review.view model.context.settings.deferDays (model.session /= Nothing) model.review)
 
         Page.Add ->
             Html.map AddMsg (Add.view model.add)
@@ -832,45 +515,20 @@ pageContent model =
                     Html.map AuthMsg (Auth.view model.auth)
 
         Page.Settings ->
-            settingsView model
-
-
-settingsView : Model -> Html Msg
-settingsView model =
-    div [ class "settings-body" ]
-        [ Html.map SettingsMsg (Settings.view model.settings)
-        , div [ class "settings-section" ]
-            [ h3 [ class "history-heading" ] [ text "Data" ]
-            , div [ class "settings-fields" ]
-                [ div [ class "settings-field" ]
-                    [ div [ class "settings-actions" ]
-                        [ button [ class "button-ghost", onClick ExportDataClicked ] [ text "Export data" ]
-                        , button [ class "button-ghost", onClick ImportDataClicked ] [ text "Import data" ]
+            div [ class "settings-body" ]
+                [ Html.map SettingsMsg (Settings.view model.settings)
+                , div [ class "settings-section" ]
+                    [ h3 [ class "history-heading" ] [ text "Data" ]
+                    , div [ class "settings-fields" ]
+                        [ div [ class "settings-field" ]
+                            [ div [ class "settings-actions" ]
+                                [ button [ class "button-ghost", onClick ExportDataClicked ] [ text "Export data" ]
+                                , button [ class "button-ghost", onClick ImportDataClicked ] [ text "Import data" ]
+                                ]
+                            ]
                         ]
                     ]
                 ]
-            ]
-        ]
-
-
-settingsSupportBar : Model -> Html Msg
-settingsSupportBar model =
-    case model.page of
-        Page.Settings ->
-            div [ class "settings-support-bar" ]
-                [ a
-                    [ class "settings-support-link"
-                    , href "https://www.buymeacoffee.com/frisbro"
-                    , target "_blank"
-                    , rel "noopener noreferrer"
-                    ]
-                    [ LucideIcons.coffeeIcon [ width "16", height "16" ]
-                    , text "Buy Me a Coffee"
-                    ]
-                ]
-
-        _ ->
-            text ""
 
 
 subscriptions : Model -> Sub Msg
@@ -882,20 +540,5 @@ subscriptions model =
         , Sub.map ReviewMsg (Review.subscriptions model.review)
         , Sub.map SettingsMsg (Settings.subscriptions model.settings)
         , Data.importLoaded GotImportedJson
-        , Browser.Events.onKeyDown keyEventDecoder |> Sub.map KeyPressed
+        , Browser.Events.onKeyDown (Decode.map KeyPressed Keys.decoder)
         ]
-
-
-keyEventDecoder : Decode.Decoder KeyEvent
-keyEventDecoder =
-    Decode.map4
-        (\key metaKey ctrlKey tagName ->
-            { key = key
-            , meta = metaKey || ctrlKey
-            , isTextInput = tagName == "INPUT" || tagName == "TEXTAREA"
-            }
-        )
-        (Decode.field "key" Decode.string)
-        (Decode.field "metaKey" Decode.bool)
-        (Decode.field "ctrlKey" Decode.bool)
-        (Decode.at [ "target", "tagName" ] Decode.string)

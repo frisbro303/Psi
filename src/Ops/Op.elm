@@ -1,4 +1,4 @@
-module Ops.Op exposing (Op, OpId(..), OpKind(..), decoder, encoder, idString, newId)
+module Ops.Op exposing (Change, Op, OpId(..), OpKind(..), encoder, idString, listDecoder, newCardId, stamp)
 
 import Iso8601
 import Json.Decode as Decode
@@ -17,11 +17,27 @@ type alias Op =
     }
 
 
+type alias Change =
+    Posix -> OpKind
+
+
+stamp : Posix -> Change -> Op
+stamp now change =
+    { id = newId now, timeStamp = now, opKind = change now }
+
+
 newId : Posix -> OpId
 newId now =
     Random.step UUID.generator (Random.initialSeed (Time.posixToMillis now))
         |> Tuple.first
         |> OpId
+
+
+newCardId : Posix -> CardId
+newCardId now =
+    Random.step (Random.pair UUID.generator UUID.generator) (Random.initialSeed (Time.posixToMillis now))
+        |> Tuple.first
+        |> Tuple.second
 
 
 type OpId
@@ -57,7 +73,15 @@ type OpKind
     | DeferCard { id : CardId, days : Int }
     | SetPreamble String
     | SetRetention Int
+    | SetDailyNewLimit Int
+    | SetDeferDays Int
     | AddImage { id : String, data : String }
+
+
+listDecoder : Decode.Decoder (List Op)
+listDecoder =
+    Decode.list Decode.value
+        |> Decode.map (List.filterMap (Decode.decodeValue decoder >> Result.toMaybe))
 
 
 decoder : Decode.Decoder Op
@@ -125,6 +149,12 @@ opKindDecoder =
 
                     "SetRetention" ->
                         Decode.map SetRetention (Decode.field "retentionPercent" Decode.int)
+
+                    "SetDailyNewLimit" ->
+                        Decode.map SetDailyNewLimit (Decode.field "dailyNewLimit" Decode.int)
+
+                    "SetDeferDays" ->
+                        Decode.map SetDeferDays (Decode.field "deferDays" Decode.int)
 
                     "AddImage" ->
                         Decode.map2
@@ -228,6 +258,18 @@ opKindEncoder opKind =
             Encode.object
                 [ ( "kind", Encode.string "SetRetention" )
                 , ( "retentionPercent", Encode.int retentionPercent )
+                ]
+
+        SetDailyNewLimit dailyNewLimit ->
+            Encode.object
+                [ ( "kind", Encode.string "SetDailyNewLimit" )
+                , ( "dailyNewLimit", Encode.int dailyNewLimit )
+                ]
+
+        SetDeferDays deferDays ->
+            Encode.object
+                [ ( "kind", Encode.string "SetDeferDays" )
+                , ( "deferDays", Encode.int deferDays )
                 ]
 
         AddImage { id, data } ->

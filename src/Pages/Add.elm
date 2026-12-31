@@ -1,15 +1,12 @@
 module Pages.Add exposing (Model, Msg, OutMsg(..), editBack, editFront, init, preambleChanged, subscriptions, themeChanged, update, view)
 
+import Context exposing (Context)
 import Dict exposing (Dict)
 import Html exposing (Html, button, div, hr, p, text)
 import Html.Attributes exposing (class, id)
 import Html.Events exposing (onClick)
-import Ops.Op as Op exposing (Op, OpId(..), OpKind(..))
-import Random
-import Task
-import Time
+import Ops.Op as Op exposing (Change, OpKind(..))
 import Typst.Editor as Editor
-import UUID
 
 
 type alias Model =
@@ -21,8 +18,13 @@ type alias Model =
     }
 
 
-init : String -> Dict String String -> Model
-init preamble knownImages =
+init : Context -> Model
+init context =
+    fresh context.preamble context.images
+
+
+fresh : String -> Dict String String -> Model
+fresh preamble knownImages =
     { front = Editor.init "add-front" "Front" "i" True preamble knownImages
     , back = Editor.init "add-back" "Back" "o" True preamble knownImages
     , preamble = preamble
@@ -35,18 +37,16 @@ type Msg
     = FrontMsg Editor.Msg
     | BackMsg Editor.Msg
     | SubmitClicked
-    | GotTimeForSubmit Time.Posix
     | CancelClicked
-    | GotTimeForImageOp String String Time.Posix
     | ThemeChanged
     | PreambleChanged String
 
 
 type OutMsg
     = NoOutMsg
-    | Submitted Op
+    | Record Change
+    | Submitted Change
     | Canceled
-    | ImagePersisted Op
 
 
 editFront : Msg
@@ -82,7 +82,7 @@ update msg model =
             in
             case outMsg of
                 Editor.ImageAdded imgId data ->
-                    ( modelAfterFront, Cmd.batch [ Cmd.map FrontMsg cmd, Task.perform (GotTimeForImageOp imgId data) Time.now ], NoOutMsg )
+                    ( modelAfterFront, Cmd.map FrontMsg cmd, Record (always (AddImage { id = imgId, data = data })) )
 
                 Editor.ShiftEnterChain ->
                     let
@@ -104,7 +104,7 @@ update msg model =
             in
             case outMsg of
                 Editor.ImageAdded imgId data ->
-                    ( modelAfterBack, Cmd.batch [ Cmd.map BackMsg cmd, Task.perform (GotTimeForImageOp imgId data) Time.now ], NoOutMsg )
+                    ( modelAfterBack, Cmd.map BackMsg cmd, Record (always (AddImage { id = imgId, data = data })) )
 
                 Editor.ShiftEnterChain ->
                     let
@@ -121,41 +121,17 @@ update msg model =
                 ( { model | error = Just "Both sides are required" }, Cmd.none, NoOutMsg )
 
             else
-                ( { model | error = Nothing }, Task.perform GotTimeForSubmit Time.now, NoOutMsg )
-
-        GotTimeForSubmit now ->
-            let
-                ( cardUuid, seed1 ) =
-                    Random.step UUID.generator (Random.initialSeed (Time.posixToMillis now))
-
-                ( opUuid, _ ) =
-                    Random.step UUID.generator seed1
-
-                op =
-                    { id = OpId opUuid
-                    , timeStamp = now
-                    , opKind =
-                        CreateCard
-                            { id = cardUuid
-                            , front = Editor.currentSource model.front
-                            , back = Editor.currentSource model.back
-                            }
-                    }
-            in
-            ( init model.preamble model.knownImages, Cmd.none, Submitted op )
+                let
+                    ( front, back ) =
+                        ( Editor.currentSource model.front, Editor.currentSource model.back )
+                in
+                ( fresh model.preamble model.knownImages
+                , Cmd.none
+                , Submitted (\now -> CreateCard { id = Op.newCardId now, front = front, back = back })
+                )
 
         CancelClicked ->
-            ( init model.preamble model.knownImages, Cmd.none, Canceled )
-
-        GotTimeForImageOp imgId data now ->
-            let
-                op =
-                    { id = Op.newId now
-                    , timeStamp = now
-                    , opKind = AddImage { id = imgId, data = data }
-                    }
-            in
-            ( model, Cmd.none, ImagePersisted op )
+            ( fresh model.preamble model.knownImages, Cmd.none, Canceled )
 
         ThemeChanged ->
             updateBothEditors Editor.recompile model

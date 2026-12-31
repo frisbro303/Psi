@@ -44,7 +44,7 @@ fetchOpsSince session since toMsg =
         , path = "?select=*&order=created_at.asc" ++ cursor
         , extraHeaders = []
         , body = Http.emptyBody
-        , expect = Http.expectJson toMsg (Decode.map OpsLog.fromList (Decode.list Op.decoder))
+        , expect = Http.expectJson toMsg (Decode.map OpsLog.fromList Op.listDecoder)
         }
 
 

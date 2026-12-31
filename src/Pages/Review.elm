@@ -1,13 +1,14 @@
 module Pages.Review exposing (Model, Msg, OutMsg(..), editBack, editFront, init, isIdle, isRevealed, preambleChanged, rate, requestPick, reveal, subscriptions, themeChanged, update, view, viewActions)
 
+import Context exposing (Context)
 import Html exposing (Html, button, div, hr, p, span, text)
 import Html.Attributes exposing (class)
 import Html.Events exposing (onClick)
-import Ops.Op as Op exposing (Op, OpKind(..))
-import Ops.OpsLog as OpsLog exposing (OpsLog)
+import Ops.Op exposing (Change, OpKind(..))
 import Sea.Card as Card
 import Sea.FSRS exposing (Rating(..))
 import Sea.Sea as Sea
+import Sea.Settings as Settings
 import Task
 import Time
 import Typst.Editor as Editor
@@ -92,54 +93,44 @@ type Msg
     = GotTimeForPick Time.Posix
     | FrontMsg Editor.Msg
     | BackMsg Editor.Msg
-    | GotTimeForEdit Card.CardId Bool String Time.Posix
     | RevealClicked
     | RateClicked Rating
-    | GotTimeForRate Card.CardId Rating Time.Posix
     | MenuToggled
     | DeleteClicked
-    | GotTimeForDelete Card.CardId Time.Posix
     | ResetLearningClicked
-    | GotTimeForResetLearning Card.CardId Time.Posix
     | DeferClicked
-    | GotTimeForDefer Card.CardId Time.Posix
     | AddCardClicked
     | LoginClicked
-    | GotTimeForImageOp String String Time.Posix
     | ThemeChanged
     | PreambleChanged String
 
 
 type OutMsg
     = NoOutMsg
-    | Submitted Op
+    | Record Change
     | AddRequested
     | LoginRequested
-    | ImagePersisted Op
 
 
-update : String -> Int -> Int -> Float -> OpsLog -> Msg -> Model -> ( Model, Cmd Msg, OutMsg )
-update preamble dailyNewLimit deferDays desiredRetention opsLog msg model =
+update : Context -> Msg -> Model -> ( Model, Cmd Msg, OutMsg )
+update context msg model =
     case msg of
         GotTimeForPick now ->
             let
                 sea =
-                    Sea.fromOpsLog desiredRetention opsLog
+                    Sea.fromOpsLog (Settings.desiredRetention context.settings) context.log
             in
-            case Sea.nextDue dailyNewLimit now opsLog sea of
+            case Sea.nextDue context.settings.dailyNewLimit now context.log sea of
                 Nothing ->
                     ( Empty, Cmd.none, NoOutMsg )
 
                 Just card ->
                     let
-                        knownImages =
-                            OpsLog.latestImages opsLog
-
                         ( frontModel, frontCmd ) =
-                            Editor.initWithSource "review-front" "Front" "i" False preamble knownImages card.front
+                            Editor.initWithSource "review-front" "Front" "i" False context.preamble context.images card.front
 
                         ( backModel, backCmd ) =
-                            Editor.initWithSource "review-back" "Back" "o" False preamble knownImages card.back
+                            Editor.initWithSource "review-back" "Back" "o" False context.preamble context.images card.back
                     in
                     ( Reviewing
                         { id = card.id
@@ -159,23 +150,12 @@ update preamble dailyNewLimit deferDays desiredRetention opsLog msg model =
                         ( frontModel, cmd, outMsg ) =
                             Editor.update frontMsg current.front
 
-                        editCmd =
-                            case outMsg of
-                                Editor.SourceCommitted newSource ->
-                                    Task.perform (GotTimeForEdit current.id True newSource) Time.now
-
-                                Editor.ImageAdded imgId data ->
-                                    Task.perform (GotTimeForImageOp imgId data) Time.now
-
-                                Editor.NoOutMsg ->
-                                    Cmd.none
-
-                                Editor.ShiftEnterChain ->
-                                    Cmd.none
+                        edited =
+                            { current | front = frontModel }
                     in
-                    ( Reviewing { current | front = frontModel }
-                    , Cmd.batch [ Cmd.map FrontMsg cmd, editCmd ]
-                    , NoOutMsg
+                    ( Reviewing edited
+                    , Cmd.map FrontMsg cmd
+                    , editorOut True edited outMsg
                     )
 
                 _ ->
@@ -188,53 +168,13 @@ update preamble dailyNewLimit deferDays desiredRetention opsLog msg model =
                         ( backModel, cmd, outMsg ) =
                             Editor.update backMsg current.back
 
-                        editCmd =
-                            case outMsg of
-                                Editor.SourceCommitted newSource ->
-                                    Task.perform (GotTimeForEdit current.id False newSource) Time.now
-
-                                Editor.ImageAdded imgId data ->
-                                    Task.perform (GotTimeForImageOp imgId data) Time.now
-
-                                Editor.NoOutMsg ->
-                                    Cmd.none
-
-                                Editor.ShiftEnterChain ->
-                                    Cmd.none
+                        edited =
+                            { current | back = backModel }
                     in
-                    ( Reviewing { current | back = backModel }
-                    , Cmd.batch [ Cmd.map BackMsg cmd, editCmd ]
-                    , NoOutMsg
+                    ( Reviewing edited
+                    , Cmd.map BackMsg cmd
+                    , editorOut False edited outMsg
                     )
-
-                _ ->
-                    ( model, Cmd.none, NoOutMsg )
-
-        GotTimeForEdit cardId isFront newSource now ->
-            case model of
-                Reviewing current ->
-                    let
-                        front =
-                            if isFront then
-                                newSource
-
-                            else
-                                Editor.currentSource current.front
-
-                        back =
-                            if isFront then
-                                Editor.currentSource current.back
-
-                            else
-                                newSource
-
-                        op =
-                            { id = Op.newId now
-                            , timeStamp = now
-                            , opKind = EditCard { id = cardId, front = front, back = back }
-                            }
-                    in
-                    ( model, Cmd.none, Submitted op )
 
                 _ ->
                     ( model, Cmd.none, NoOutMsg )
@@ -248,22 +188,7 @@ update preamble dailyNewLimit deferDays desiredRetention opsLog msg model =
                     ( model, Cmd.none, NoOutMsg )
 
         RateClicked rating ->
-            case model of
-                Reviewing current ->
-                    ( model, Task.perform (GotTimeForRate current.id rating) Time.now, NoOutMsg )
-
-                _ ->
-                    ( model, Cmd.none, NoOutMsg )
-
-        GotTimeForRate cardId rating now ->
-            let
-                op =
-                    { id = Op.newId now
-                    , timeStamp = now
-                    , opKind = ReviewCard { id = cardId, rating = rating }
-                    }
-            in
-            ( NotAsked, requestPick, Submitted op )
+            onCurrent (\current -> always (ReviewCard { id = current.id, rating = rating })) model
 
         MenuToggled ->
             case model of
@@ -274,64 +199,13 @@ update preamble dailyNewLimit deferDays desiredRetention opsLog msg model =
                     ( model, Cmd.none, NoOutMsg )
 
         DeleteClicked ->
-            case model of
-                Reviewing current ->
-                    ( model, Task.perform (GotTimeForDelete current.id) Time.now, NoOutMsg )
-
-                _ ->
-                    ( model, Cmd.none, NoOutMsg )
-
-        GotTimeForDelete cardId now ->
-            let
-                op =
-                    { id = Op.newId now
-                    , timeStamp = now
-                    , opKind = DeleteCard cardId
-                    }
-            in
-            ( NotAsked, requestPick, Submitted op )
+            onCurrent (\current -> always (DeleteCard current.id)) model
 
         ResetLearningClicked ->
-            case model of
-                Reviewing current ->
-                    ( Reviewing { current | menuOpen = False }
-                    , Task.perform (GotTimeForResetLearning current.id) Time.now
-                    , NoOutMsg
-                    )
-
-                _ ->
-                    ( model, Cmd.none, NoOutMsg )
-
-        GotTimeForResetLearning cardId now ->
-            let
-                op =
-                    { id = Op.newId now
-                    , timeStamp = now
-                    , opKind = ResetToLearning cardId
-                    }
-            in
-            ( NotAsked, requestPick, Submitted op )
+            onCurrent (\current -> always (ResetToLearning current.id)) model
 
         DeferClicked ->
-            case model of
-                Reviewing current ->
-                    ( Reviewing { current | menuOpen = False }
-                    , Task.perform (GotTimeForDefer current.id) Time.now
-                    , NoOutMsg
-                    )
-
-                _ ->
-                    ( model, Cmd.none, NoOutMsg )
-
-        GotTimeForDefer cardId now ->
-            let
-                op =
-                    { id = Op.newId now
-                    , timeStamp = now
-                    , opKind = DeferCard { id = cardId, days = deferDays }
-                    }
-            in
-            ( NotAsked, requestPick, Submitted op )
+            onCurrent (\current -> always (DeferCard { id = current.id, days = context.settings.deferDays })) model
 
         AddCardClicked ->
             ( model, Cmd.none, AddRequested )
@@ -339,21 +213,45 @@ update preamble dailyNewLimit deferDays desiredRetention opsLog msg model =
         LoginClicked ->
             ( model, Cmd.none, LoginRequested )
 
-        GotTimeForImageOp imgId data now ->
-            let
-                op =
-                    { id = Op.newId now
-                    , timeStamp = now
-                    , opKind = AddImage { id = imgId, data = data }
-                    }
-            in
-            ( model, Cmd.none, ImagePersisted op )
-
         ThemeChanged ->
             updateBothEditors Editor.recompile model
 
         PreambleChanged newPreamble ->
             updateBothEditors (Editor.preambleChanged newPreamble) model
+
+
+onCurrent : (CurrentCard -> Change) -> Model -> ( Model, Cmd Msg, OutMsg )
+onCurrent change model =
+    case model of
+        Reviewing current ->
+            ( NotAsked, Cmd.none, Record (change current) )
+
+        _ ->
+            ( model, Cmd.none, NoOutMsg )
+
+
+editorOut : Bool -> CurrentCard -> Editor.OutMsg -> OutMsg
+editorOut isFront current outMsg =
+    case outMsg of
+        Editor.SourceCommitted newSource ->
+            let
+                ( front, back ) =
+                    if isFront then
+                        ( newSource, Editor.currentSource current.back )
+
+                    else
+                        ( Editor.currentSource current.front, newSource )
+            in
+            Record (always (EditCard { id = current.id, front = front, back = back }))
+
+        Editor.ImageAdded imgId data ->
+            Record (always (AddImage { id = imgId, data = data }))
+
+        Editor.NoOutMsg ->
+            NoOutMsg
+
+        Editor.ShiftEnterChain ->
+            NoOutMsg
 
 
 updateBothEditors : Editor.Msg -> Model -> ( Model, Cmd Msg, OutMsg )

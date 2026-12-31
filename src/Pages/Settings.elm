@@ -1,12 +1,13 @@
-module Pages.Settings exposing (Model, Msg, SyncUpdate(..), applySyncedRetention, dailyNewLimit, decodeFromStore, default, deferDays, desiredRetention, openPreamble, preambleDraft, request, subscriptions, update, view)
+module Pages.Settings exposing (Model, Msg, OutMsg(..), default, open, preambleDraft, subscriptions, update, view)
 
 import Browser.Events
+import Context exposing (Context)
+import Device exposing (Device)
 import Html exposing (Html, div, h3, label, option, select, text, textarea)
 import Html.Attributes as Attr exposing (attribute, class, for, id, placeholder, selected, spellcheck, style, type_, value)
 import Html.Events exposing (on, onBlur, onInput, preventDefaultOn)
 import Json.Decode as Decode
-import Json.Encode as Encode
-import Local.Store as Store
+import Ops.Op exposing (Change, OpKind(..))
 import Theme exposing (Theme)
 import Typst.Highlight as Highlight
 import Typst.Keymap as Keymap
@@ -69,106 +70,31 @@ default =
     }
 
 
-desiredRetention : Model -> Float
-desiredRetention model =
-    toFloat model.retentionPercent / 100
-
-
-{-| The preamble as edited on the settings page. The synced value lives in the
-ops log; this draft is only turned into an op when the user leaves the page.
--}
 preambleDraft : Model -> String
 preambleDraft model =
     model.preambleDraft
 
 
-dailyNewLimit : Model -> Int
-dailyNewLimit model =
-    model.dailyNewLimit
+open : Context -> Device -> Model -> ( Model, Cmd Msg )
+open context device model =
+    let
+        settings =
+            context.settings
 
-
-deferDays : Model -> Int
-deferDays model =
-    model.deferDays
-
-
-key : String
-key =
-    "settings"
-
-
-encoder : Model -> Encode.Value
-encoder model =
-    Encode.object
-        [ ( "retentionPercent", Encode.int model.retentionPercent )
-        , ( "dailyNewLimit", Encode.int model.dailyNewLimit )
-        , ( "deferDays", Encode.int model.deferDays )
-        , ( "theme", Encode.string (Theme.toString model.theme) )
-        ]
-
-
-type alias StoredFields =
-    { retentionPercent : Maybe Int
-    , dailyNewLimit : Maybe Int
-    , deferDays : Maybe Int
-    , theme : Maybe String
-    }
-
-
-decoder : Decode.Decoder StoredFields
-decoder =
-    Decode.map4 StoredFields
-        (Decode.maybe (Decode.field "retentionPercent" Decode.int))
-        (Decode.maybe (Decode.field "dailyNewLimit" Decode.int))
-        (Decode.maybe (Decode.field "deferDays" Decode.int))
-        (Decode.maybe (Decode.field "theme" Decode.string))
-
-
-decodeFromStore : String -> Decode.Value -> Maybe ( Model, Cmd Msg )
-decodeFromStore loadedKey val =
-    if loadedKey == key then
-        Decode.decodeValue decoder val
-            |> Result.toMaybe
-            |> Maybe.map
-                (\fields ->
-                    let
-                        retentionPercent =
-                            Maybe.withDefault default.retentionPercent fields.retentionPercent
-
-                        dailyNewLimitValue =
-                            Maybe.withDefault default.dailyNewLimit fields.dailyNewLimit
-
-                        deferDaysValue =
-                            Maybe.withDefault default.deferDays fields.deferDays
-
-                        model =
-                            { default
-                                | retentionPercent = retentionPercent
-                                , retentionInput = String.fromInt retentionPercent
-                                , dailyNewLimit = dailyNewLimitValue
-                                , dailyNewLimitInput = String.fromInt dailyNewLimitValue
-                                , deferDays = deferDaysValue
-                                , deferDaysInput = String.fromInt deferDaysValue
-                                , theme = fields.theme |> Maybe.map Theme.fromString |> Maybe.withDefault default.theme
-                            }
-                    in
-                    ( model
-                    , Theme.setTheme model.theme
-                    )
-                )
-
-    else
-        Nothing
-
-
-request : Cmd msg
-request =
-    Store.get key
-
-
-save : Model -> Cmd msg
-save model =
-    Store.set key (encoder model)
+        newModel =
+            { model
+                | retentionPercent = settings.retentionPercent
+                , retentionInput = String.fromInt settings.retentionPercent
+                , dailyNewLimit = settings.dailyNewLimit
+                , dailyNewLimitInput = String.fromInt settings.dailyNewLimit
+                , deferDays = settings.deferDays
+                , deferDaysInput = String.fromInt settings.deferDays
+                , preambleDraft = context.preamble
+                , theme = device.theme
+                , highlightSeq = model.highlightSeq + 1
+            }
+    in
+    ( newModel, Port.highlightTypst (preambleRequestId newModel.highlightSeq) context.preamble )
 
 
 preambleFieldId : String
@@ -198,16 +124,17 @@ type Msg
     | KeyOutcome Keymap.Outcome
 
 
-type SyncUpdate
-    = NoSyncUpdate
-    | RetentionCommitted Int
+type OutMsg
+    = NoOutMsg
+    | Record Change
+    | ThemeChosen Theme
 
 
-update : Msg -> Model -> ( Model, Cmd Msg, SyncUpdate )
+update : Msg -> Model -> ( Model, Cmd Msg, OutMsg )
 update msg model =
     case msg of
         RetentionChanged raw ->
-            ( { model | retentionInput = raw }, Cmd.none, NoSyncUpdate )
+            ( { model | retentionInput = raw }, Cmd.none, NoOutMsg )
 
         RetentionBlurred ->
             let
@@ -219,10 +146,10 @@ update msg model =
                 newModel =
                     { model | retentionPercent = percent, retentionInput = String.fromInt percent }
             in
-            ( newModel, save newModel, RetentionCommitted percent )
+            ( newModel, Cmd.none, committed model.retentionPercent percent SetRetention )
 
         DailyNewLimitChanged raw ->
-            ( { model | dailyNewLimitInput = raw }, Cmd.none, NoSyncUpdate )
+            ( { model | dailyNewLimitInput = raw }, Cmd.none, NoOutMsg )
 
         DailyNewLimitBlurred ->
             let
@@ -234,10 +161,10 @@ update msg model =
                 newModel =
                     { model | dailyNewLimit = n, dailyNewLimitInput = String.fromInt n }
             in
-            ( newModel, save newModel, NoSyncUpdate )
+            ( newModel, Cmd.none, committed model.dailyNewLimit n SetDailyNewLimit )
 
         DeferDaysChanged raw ->
-            ( { model | deferDaysInput = raw }, Cmd.none, NoSyncUpdate )
+            ( { model | deferDaysInput = raw }, Cmd.none, NoOutMsg )
 
         DeferDaysBlurred ->
             let
@@ -249,85 +176,74 @@ update msg model =
                 newModel =
                     { model | deferDays = n, deferDaysInput = String.fromInt n }
             in
-            ( newModel, save newModel, NoSyncUpdate )
+            ( newModel, Cmd.none, committed model.deferDays n SetDeferDays )
 
         ThemeChanged raw ->
             let
                 newModel =
                     { model | theme = Theme.fromString raw }
             in
-            ( newModel, Cmd.batch [ save newModel, Theme.setTheme newModel.theme ], NoSyncUpdate )
+            ( newModel, Cmd.none, ThemeChosen newModel.theme )
 
         PreambleChanged text_ ->
             let
                 newModel =
                     { model | preambleDraft = text_, highlightSeq = model.highlightSeq + 1 }
             in
-            ( newModel, Port.highlightTypst (preambleRequestId newModel.highlightSeq) text_, NoSyncUpdate )
+            ( newModel, Port.highlightTypst (preambleRequestId newModel.highlightSeq) text_, NoOutMsg )
 
         KeyOutcome outcome ->
             case outcome of
                 Keymap.PassThrough ->
-                    ( model, Cmd.none, NoSyncUpdate )
+                    ( model, Cmd.none, NoOutMsg )
 
                 Keymap.Blur ->
-                    ( model, Port.blurField preambleFieldId, NoSyncUpdate )
+                    ( model, Port.blurField preambleFieldId, NoOutMsg )
 
                 Keymap.Chain ->
-                    ( model, Cmd.none, NoSyncUpdate )
+                    ( model, Cmd.none, NoOutMsg )
 
                 Keymap.Replace edit ->
-                    ( model, Port.applyEdit preambleFieldId edit, NoSyncUpdate )
+                    ( model, Port.applyEdit preambleFieldId edit, NoOutMsg )
 
         GotHighlightTree requestId value ->
             if requestId /= preambleRequestId model.highlightSeq then
-                ( model, Cmd.none, NoSyncUpdate )
+                ( model, Cmd.none, NoOutMsg )
 
             else
                 ( { model | highlightTree = Decode.decodeValue Highlight.decoder value |> Result.toMaybe }
                 , Cmd.none
-                , NoSyncUpdate
+                , NoOutMsg
                 )
 
         HandlePressed clientY ->
-            ( { model | drag = Just { startY = clientY, startHeight = model.fieldHeight } }, Cmd.none, NoSyncUpdate )
+            ( { model | drag = Just { startY = clientY, startHeight = model.fieldHeight } }, Cmd.none, NoOutMsg )
 
         HandleDragged clientY ->
             case model.drag of
                 Just drag ->
                     ( { model | fieldHeight = clamp minFieldHeight maxFieldHeight (drag.startHeight + (clientY - drag.startY)) }
                     , Cmd.none
-                    , NoSyncUpdate
+                    , NoOutMsg
                     )
 
                 Nothing ->
-                    ( model, Cmd.none, NoSyncUpdate )
+                    ( model, Cmd.none, NoOutMsg )
 
         HandleReleased ->
-            ( { model | drag = Nothing }, Cmd.none, NoSyncUpdate )
+            ( { model | drag = Nothing }, Cmd.none, NoOutMsg )
 
         Scrolled scrollTop ->
-            ( { model | scrollTop = scrollTop }, Cmd.none, NoSyncUpdate )
+            ( { model | scrollTop = scrollTop }, Cmd.none, NoOutMsg )
 
 
-{-| Start editing from the currently synced preamble.
--}
-openPreamble : String -> Model -> ( Model, Cmd Msg )
-openPreamble preamble model =
-    let
-        newModel =
-            { model | preambleDraft = preamble, highlightSeq = model.highlightSeq + 1 }
-    in
-    ( newModel, Port.highlightTypst (preambleRequestId newModel.highlightSeq) preamble )
+committed : Int -> Int -> (Int -> OpKind) -> OutMsg
+committed was now setting =
+    if now == was then
+        NoOutMsg
 
-
-applySyncedRetention : Int -> Model -> ( Model, Cmd Msg )
-applySyncedRetention retentionPercent model =
-    let
-        newModel =
-            { model | retentionPercent = retentionPercent, retentionInput = String.fromInt retentionPercent }
-    in
-    ( newModel, save newModel )
+    else
+        Record (always (setting now))
 
 
 subscriptions : Model -> Sub Msg

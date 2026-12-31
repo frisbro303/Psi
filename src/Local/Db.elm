@@ -69,7 +69,7 @@ pendingOpsLoaded toMsg =
 
 decodeOpsLog : Decode.Value -> Result Decode.Error OpsLog
 decodeOpsLog value =
-    Decode.decodeValue (Decode.list Op.decoder) value
+    Decode.decodeValue Op.listDecoder value
         |> Result.map OpsLog.fromList
 
 
