@@ -1,7 +1,10 @@
-port module Theme exposing (Theme(..), fromString, setTheme, toString)
+port module Theme exposing (Theme(..), applied, fromString, setTheme, toString)
 
 
 port setThemePort : String -> Cmd msg
+
+
+port themeAppliedPort : (() -> msg) -> Sub msg
 
 
 type Theme
@@ -39,3 +42,8 @@ fromString raw =
 setTheme : Theme -> Cmd msg
 setTheme theme =
     setThemePort (toString theme)
+
+
+applied : msg -> Sub msg
+applied msg =
+    themeAppliedPort (\_ -> msg)

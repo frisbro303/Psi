@@ -171,7 +171,14 @@ export function setupTauri(app) {
   });
 
   app.ports.setThemePort.subscribe((theme) => {
+    if (document.documentElement.getAttribute("data-theme") === theme) return;
     document.documentElement.setAttribute("data-theme", theme);
+    app.ports.themeAppliedPort.send(null);
+  });
+
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+    const theme = document.documentElement.getAttribute("data-theme");
+    if (theme !== "light" && theme !== "dark") app.ports.themeAppliedPort.send(null);
   });
 
   app.ports.exportDataPort.subscribe(async (json) => {

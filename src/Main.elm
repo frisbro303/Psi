@@ -68,7 +68,7 @@ type Msg
     | ExportDataClicked
     | ImportDataClicked
     | GotImportedJson String
-    | ZoomApplied
+    | Rerender
     | WindowFocused Bool
     | StorageFailed String
     | DeepLinked DeepLink.Link
@@ -114,6 +114,7 @@ init entropy =
       }
     , Cmd.batch
         [ Session.request
+        , Theme.setTheme Device.default.theme
         , Device.request
         , Cmd.map LocalOpsMsg localOpsCmd
         , Cmd.map ReviewMsg Review.requestPick
@@ -230,10 +231,10 @@ update msg model =
                                 device =
                                     model.device
 
-                                ( themed, editorsCmd ) =
-                                    toEditors Add.themeChanged Review.themeChanged { model | device = { device | theme = theme } }
+                                themed =
+                                    { device | theme = theme }
                             in
-                            ( themed, Cmd.batch [ Theme.setTheme theme, Device.save themed.device, editorsCmd ] )
+                            ( { model | device = themed }, Cmd.batch [ Theme.setTheme theme, Device.save themed ] )
             in
             ( { updated | settings = settingsModel }, Cmd.batch [ Cmd.map SettingsMsg settingsCmd, outCmd ] )
 
@@ -302,7 +303,7 @@ update msg model =
                 Cmd.none
             )
 
-        ZoomApplied ->
+        Rerender ->
             toEditors Add.themeChanged Review.themeChanged model
 
         ExportDataClicked ->
@@ -605,7 +606,8 @@ subscriptions model =
         , Sub.map ReviewMsg (Review.subscriptions model.review)
         , Sub.map SettingsMsg (Settings.subscriptions model.settings)
         , Data.importLoaded GotImportedJson
-        , Zoom.applied ZoomApplied
+        , Zoom.applied Rerender
+        , Theme.applied Rerender
         , Port.windowFocusChanged WindowFocused
         , Db.failed StorageFailed
         , DeepLink.opened DeepLinked
