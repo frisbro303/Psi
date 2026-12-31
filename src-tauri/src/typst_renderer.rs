@@ -3,6 +3,7 @@ use std::sync::OnceLock;
 
 use typst::diag::{FileError, FileResult};
 use typst::foundations::{Bytes, Datetime, Duration};
+use typst::layout::{Abs, Frame, FrameItem, Point, Rect, Size, Transform};
 use typst::syntax::{FileId, RootedPath, Source, VirtualPath, VirtualRoot};
 use typst::text::{Font, FontBook};
 use typst::utils::LazyHash;
@@ -108,6 +109,8 @@ fn sanitize_ink(ink: &str) -> &str {
     }
 }
 
+const TOP_MARGIN_CM: f64 = 0.1;
+
 fn card_preamble(width_pt: f64, text_size_pt: f64, ink: &str) -> String {
     let width_pt = if width_pt.is_finite() {
         width_pt.clamp(MIN_WIDTH_PT, MAX_WIDTH_PT)
@@ -121,7 +124,7 @@ fn card_preamble(width_pt: f64, text_size_pt: f64, ink: &str) -> String {
     };
     let ink = sanitize_ink(ink);
     format!(
-        "#set page(width: {width_pt}pt, height: auto, margin: (rest: 0.1cm, bottom: 0.4cm), fill: none)\n#set text(size: {text_size_pt}pt, fill: rgb(\"{ink}\"))\n"
+        "#set page(width: {width_pt}pt, height: auto, margin: (rest: {TOP_MARGIN_CM}cm, bottom: 0.4cm), fill: none)\n#set text(size: {text_size_pt}pt, fill: rgb(\"{ink}\"))\n"
     )
 }
 
@@ -147,7 +150,7 @@ impl Default for RenderOptions<'_> {
 
 pub fn render_as_svg(text: &str, options: RenderOptions) -> Result<String, String> {
     let source = format!(
-        "{}{}{text}",
+        "{}{}\n{text}",
         card_preamble(options.width_pt, options.text_size_pt, options.ink),
         options.preamble
     );
@@ -162,9 +165,88 @@ pub fn render_as_svg(text: &str, options: RenderOptions) -> Result<String, Strin
             .join("; ")
     })?;
 
-    let page = document
+    let mut page = document
         .pages()
         .first()
-        .ok_or_else(|| "document has no pages".to_string())?;
-    Ok(typst_svg::svg(page, &typst_svg::SvgOptions::default()))
+        .ok_or_else(|| "document has no pages".to_string())?
+        .clone();
+    fit_top_overflow(&mut page.frame);
+    Ok(typst_svg::svg(&page, &typst_svg::SvgOptions::default()))
+}
+
+/// Typst sizes lines by the text's `top-edge` metric, not by actual ink, so
+/// tall inline math (e.g. `limits(=)^"a.e."`) on the first line can reach
+/// above the page and get clipped by the SVG viewBox. If any ink sits above
+/// the page, shift the content down (restoring the top margin) and grow the
+/// page to fit. Ordinary ascenders only dip into the margin, so they're left be.
+fn fit_top_overflow(frame: &mut Frame) {
+    let Some(top) = ink_top(frame, Transform::identity()) else {
+        return;
+    };
+    if top < Abs::zero() {
+        let shift = Abs::cm(TOP_MARGIN_CM) - top;
+        frame.translate(Point::with_y(shift));
+        let size = frame.size();
+        frame.set_size(Size::new(size.x, size.y + shift));
+    }
+}
+
+/// The smallest y coordinate of any ink in `frame`, in page coordinates.
+fn ink_top(frame: &Frame, ts: Transform) -> Option<Abs> {
+    let at = |ts: Transform, pos: Point| ts.pre_concat(Transform::translate(pos.x, pos.y));
+    let rect_top = |ts: Transform, rect: Rect| {
+        [
+            rect.min,
+            rect.max,
+            Point::new(rect.min.x, rect.max.y),
+            Point::new(rect.max.x, rect.min.y),
+        ]
+        .into_iter()
+        .map(|p| p.transform(ts).y)
+        .reduce(Abs::min)
+    };
+    frame
+        .items()
+        .filter_map(|(pos, item)| match item {
+            FrameItem::Group(group) => {
+                ink_top(&group.frame, at(ts, *pos).pre_concat(group.transform))
+            }
+            FrameItem::Text(text) => rect_top(at(ts, *pos), text.bbox()),
+            FrameItem::Shape(shape, _) => rect_top(at(ts, *pos), shape.bbox(true)),
+            FrameItem::Image(_, size, _) => {
+                rect_top(at(ts, *pos), Rect::from_pos_size(Point::zero(), *size))
+            }
+            FrameItem::Link(..) | FrameItem::Tag(_) => None,
+        })
+        .reduce(Abs::min)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn svg_height(svg: &str) -> f64 {
+        let rest = &svg[svg.find("viewBox=\"").unwrap() + 9..];
+        rest[..rest.find('"').unwrap()]
+            .split(' ')
+            .nth(3)
+            .unwrap()
+            .parse()
+            .unwrap()
+    }
+
+    #[test]
+    fn tall_inline_math_on_first_line_is_not_clipped() {
+        let plain = render_as_svg("$x = y$", RenderOptions::default()).unwrap();
+        let tall =
+            render_as_svg("$x limits(=)^(mu\"-a.e.\") y$", RenderOptions::default()).unwrap();
+        assert!(svg_height(&tall) > svg_height(&plain) + 3.0);
+    }
+
+    #[test]
+    fn ordinary_ascenders_do_not_grow_the_page() {
+        let x = render_as_svg("x", RenderOptions::default()).unwrap();
+        let hello = render_as_svg("Hello", RenderOptions::default()).unwrap();
+        assert_eq!(svg_height(&x), svg_height(&hello));
+    }
 }

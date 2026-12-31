@@ -1,4 +1,4 @@
-module Pages.Add exposing (Model, Msg, OutMsg(..), editBack, editFront, init, subscriptions, themeChanged, update, view)
+module Pages.Add exposing (Model, Msg, OutMsg(..), editBack, editFront, init, preambleChanged, subscriptions, themeChanged, update, view)
 
 import Dict exposing (Dict)
 import Html exposing (Html, button, div, hr, p, text)
@@ -39,6 +39,7 @@ type Msg
     | CancelClicked
     | GotTimeForImageOp String String Time.Posix
     | ThemeChanged
+    | PreambleChanged String
 
 
 type OutMsg
@@ -61,6 +62,11 @@ editBack =
 themeChanged : Msg
 themeChanged =
     ThemeChanged
+
+
+preambleChanged : String -> Msg
+preambleChanged =
+    PreambleChanged
 
 
 update : Msg -> Model -> ( Model, Cmd Msg, OutMsg )
@@ -152,17 +158,25 @@ update msg model =
             ( model, Cmd.none, ImagePersisted op )
 
         ThemeChanged ->
-            let
-                ( frontModel, frontCmd, _ ) =
-                    Editor.update Editor.recompile model.front
+            updateBothEditors Editor.recompile model
 
-                ( backModel, backCmd, _ ) =
-                    Editor.update Editor.recompile model.back
-            in
-            ( { model | front = frontModel, back = backModel }
-            , Cmd.batch [ Cmd.map FrontMsg frontCmd, Cmd.map BackMsg backCmd ]
-            , NoOutMsg
-            )
+        PreambleChanged preamble ->
+            updateBothEditors (Editor.preambleChanged preamble) { model | preamble = preamble }
+
+
+updateBothEditors : Editor.Msg -> Model -> ( Model, Cmd Msg, OutMsg )
+updateBothEditors editorMsg model =
+    let
+        ( frontModel, frontCmd, _ ) =
+            Editor.update editorMsg model.front
+
+        ( backModel, backCmd, _ ) =
+            Editor.update editorMsg model.back
+    in
+    ( { model | front = frontModel, back = backModel }
+    , Cmd.batch [ Cmd.map FrontMsg frontCmd, Cmd.map BackMsg backCmd ]
+    , NoOutMsg
+    )
 
 
 subscriptions : Model -> Sub Msg

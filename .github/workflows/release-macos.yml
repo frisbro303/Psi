@@ -26,28 +26,34 @@ permissions:
 jobs:
   build:
     runs-on: macos-latest
+    strategy:
+      matrix:
+        target: [aarch64-apple-darwin, x86_64-apple-darwin]
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
 
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          key: ${{ matrix.target }}
 
       - run: npm ci
 
       - uses: actions/cache@v4
         with:
           path: ~/.elm
-          key: ${{ runner.os }}-elm-${{ hashFiles('elm.json', 'review/elm.json') }}
+          key: ${{ runner.os }}-${{ matrix.target }}-elm-${{ hashFiles('elm.json', 'review/elm.json') }}
           restore-keys: |
-            ${{ runner.os }}-elm-
+            ${{ runner.os }}-${{ matrix.target }}-elm-
 
       - name: Import signing certificate
         env:
@@ -88,7 +94,26 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: npx tauri build
+        run: npx tauri build --target ${{ matrix.target }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ripple-macOS-${{ matrix.target }}
+          path: |
+            src-tauri/target/${{ matrix.target }}/release/bundle/macos/*.app
+            src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Ripple-macOS-*
+          path: artifacts
+          merge-multiple: true
 
       - name: Determine release tag
         id: release
@@ -105,16 +130,9 @@ jobs:
               ;;
           esac
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Ripple-macOS
-          path: |
-            src-tauri/target/release/bundle/macos/*.app
-            src-tauri/target/release/bundle/dmg/*.dmg
-
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.release.outputs.tag }}
           name: ${{ github.event_name != 'release' && format('Ripple {0}', steps.release.outputs.tag) || '' }}
           generate_release_notes: ${{ github.event_name != 'release' }}
-          files: src-tauri/target/release/bundle/dmg/*.dmg
+          files: artifacts/**/*.dmg

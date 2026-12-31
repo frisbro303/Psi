@@ -85,7 +85,7 @@ main =
                   , accountSettings = AccountSettings.init
                   , session = Nothing
                   , localOps = localOpsModel
-                  , add = Add.init (Settings.typstPreamble Settings.default) (OpsLog.latestImages localOpsModel)
+                  , add = Add.init (typstPreamble localOpsModel) (OpsLog.latestImages localOpsModel)
                   , review = Review.init
                   , stats = statsModel
                   , settings = Settings.default
@@ -114,16 +114,48 @@ update msg model =
     in
     if opsLogMayHaveChangedExternally msg then
         let
-            ( preambleModel, preambleCmd ) =
-                syncPreambleFromOps newModel
+            ( retentionModel, retentionCmd ) =
+                syncRetentionFromOps newModel
 
-            ( syncedModel, retentionCmd ) =
-                syncRetentionFromOps preambleModel
+            ( syncedModel, preambleCmd ) =
+                pushPreambleIfChanged model retentionModel
         in
-        ( syncedModel, Cmd.batch [ cmd, preambleCmd, retentionCmd ] )
+        ( syncedModel, Cmd.batch [ cmd, retentionCmd, preambleCmd ] )
 
     else
-        ( newModel, cmd )
+        case msg of
+            GotTimeForPreambleOp _ _ ->
+                let
+                    ( syncedModel, preambleCmd ) =
+                        pushPreambleIfChanged model newModel
+                in
+                ( syncedModel, Cmd.batch [ cmd, preambleCmd ] )
+
+            _ ->
+                ( newModel, cmd )
+
+
+{-| Editors hold the preamble they compile with, so hand them the new one
+whenever the latest SetPreamble op changes.
+-}
+pushPreambleIfChanged : Model -> Model -> ( Model, Cmd Msg )
+pushPreambleIfChanged oldModel newModel =
+    let
+        preamble =
+            typstPreamble newModel.localOps
+    in
+    if preamble == typstPreamble oldModel.localOps then
+        ( newModel, Cmd.none )
+
+    else
+        let
+            ( modelAfterAdd, addCmd ) =
+                handleAddMsg (Add.preambleChanged preamble) newModel
+
+            ( modelAfterReview, reviewCmd ) =
+                handleReviewMsg (Review.preambleChanged preamble) modelAfterAdd
+        in
+        ( modelAfterReview, Cmd.batch [ addCmd, reviewCmd ] )
 
 
 opsLogMayHaveChangedExternally : Msg -> Bool
@@ -177,6 +209,11 @@ latestPreamble =
         )
 
 
+typstPreamble : OpsLog -> String
+typstPreamble =
+    latestPreamble >> Maybe.withDefault ""
+
+
 latestRetention : OpsLog -> Maybe Int
 latestRetention =
     latestOpValue
@@ -188,24 +225,6 @@ latestRetention =
                 _ ->
                     Nothing
         )
-
-
-syncPreambleFromOps : Model -> ( Model, Cmd Msg )
-syncPreambleFromOps model =
-    case latestPreamble model.localOps of
-        Just preamble ->
-            if preamble == Settings.typstPreamble model.settings then
-                ( model, Cmd.none )
-
-            else
-                let
-                    ( settingsModel, settingsCmd ) =
-                        Settings.applySyncedPreamble preamble model.settings
-                in
-                ( { model | settings = settingsModel }, Cmd.map SettingsMsg settingsCmd )
-
-        Nothing ->
-            ( model, Cmd.none )
 
 
 syncRetentionFromOps : Model -> ( Model, Cmd Msg )
@@ -352,13 +371,6 @@ updateInner msg model =
 
                 opCmd =
                     case syncUpdate of
-                        Settings.PreambleCommitted preamble ->
-                            if Just preamble == latestPreamble model.localOps then
-                                Cmd.none
-
-                            else
-                                Task.perform (GotTimeForPreambleOp preamble) Time.now
-
                         Settings.RetentionCommitted retentionPercent ->
                             if Just retentionPercent == latestRetention model.localOps then
                                 Cmd.none
@@ -477,7 +489,7 @@ handleReviewMsg : Review.Msg -> Model -> ( Model, Cmd Msg )
 handleReviewMsg reviewMsg model =
     let
         ( reviewModel, reviewCmd, outMsg ) =
-            Review.update (Settings.typstPreamble model.settings) (Settings.dailyNewLimit model.settings) (Settings.deferDays model.settings) (Settings.desiredRetention model.settings) model.localOps reviewMsg model.review
+            Review.update (typstPreamble model.localOps) (Settings.dailyNewLimit model.settings) (Settings.deferDays model.settings) (Settings.desiredRetention model.settings) model.localOps reviewMsg model.review
 
         ( afterOutModel, outCmd ) =
             case outMsg of
@@ -524,7 +536,7 @@ togglePage page model =
 
         newAdd =
             if togglingOff && model.page == Page.Add then
-                Add.init (Settings.typstPreamble model.settings) (OpsLog.latestImages model.localOps)
+                Add.init (typstPreamble model.localOps) (OpsLog.latestImages model.localOps)
 
             else
                 model.add
@@ -542,8 +554,40 @@ togglePage page model =
 
                 _ ->
                     Cmd.none
+
+        ( modelWithSettings, settingsCmd ) =
+            if newPage == Page.Settings then
+                enterSettings model
+
+            else if model.page == Page.Settings then
+                ( model, leaveSettings model )
+
+            else
+                ( model, Cmd.none )
     in
-    ( { model | page = newPage, add = newAdd }, pageCmd )
+    ( { modelWithSettings | page = newPage, add = newAdd }, Cmd.batch [ pageCmd, settingsCmd ] )
+
+
+enterSettings : Model -> ( Model, Cmd Msg )
+enterSettings model =
+    let
+        ( settingsModel, settingsCmd ) =
+            Settings.openPreamble (typstPreamble model.localOps) model.settings
+    in
+    ( { model | settings = settingsModel }, Cmd.map SettingsMsg settingsCmd )
+
+
+leaveSettings : Model -> Cmd Msg
+leaveSettings model =
+    let
+        draft =
+            Settings.preambleDraft model.settings
+    in
+    if draft == typstPreamble model.localOps then
+        Cmd.none
+
+    else
+        Task.perform (GotTimeForPreambleOp draft) Time.now
 
 
 pickIfIdle : Review.Model -> Cmd Msg

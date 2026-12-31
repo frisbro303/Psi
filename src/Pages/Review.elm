@@ -1,4 +1,4 @@
-module Pages.Review exposing (Model, Msg, OutMsg(..), editBack, editFront, init, isIdle, isRevealed, rate, requestPick, reveal, subscriptions, themeChanged, update, view, viewActions)
+module Pages.Review exposing (Model, Msg, OutMsg(..), editBack, editFront, init, isIdle, isRevealed, preambleChanged, rate, requestPick, reveal, subscriptions, themeChanged, update, view, viewActions)
 
 import Html exposing (Html, button, div, hr, p, span, text)
 import Html.Attributes exposing (class)
@@ -73,6 +73,11 @@ themeChanged =
     ThemeChanged
 
 
+preambleChanged : String -> Msg
+preambleChanged =
+    PreambleChanged
+
+
 rate : Rating -> Msg
 rate =
     RateClicked
@@ -102,6 +107,7 @@ type Msg
     | LoginClicked
     | GotTimeForImageOp String String Time.Posix
     | ThemeChanged
+    | PreambleChanged String
 
 
 type OutMsg
@@ -344,22 +350,30 @@ update preamble dailyNewLimit deferDays desiredRetention opsLog msg model =
             ( model, Cmd.none, ImagePersisted op )
 
         ThemeChanged ->
-            case model of
-                Reviewing current ->
-                    let
-                        ( frontModel, frontCmd, _ ) =
-                            Editor.update Editor.recompile current.front
+            updateBothEditors Editor.recompile model
 
-                        ( backModel, backCmd, _ ) =
-                            Editor.update Editor.recompile current.back
-                    in
-                    ( Reviewing { current | front = frontModel, back = backModel }
-                    , Cmd.batch [ Cmd.map FrontMsg frontCmd, Cmd.map BackMsg backCmd ]
-                    , NoOutMsg
-                    )
+        PreambleChanged newPreamble ->
+            updateBothEditors (Editor.preambleChanged newPreamble) model
 
-                _ ->
-                    ( model, Cmd.none, NoOutMsg )
+
+updateBothEditors : Editor.Msg -> Model -> ( Model, Cmd Msg, OutMsg )
+updateBothEditors editorMsg model =
+    case model of
+        Reviewing current ->
+            let
+                ( frontModel, frontCmd, _ ) =
+                    Editor.update editorMsg current.front
+
+                ( backModel, backCmd, _ ) =
+                    Editor.update editorMsg current.back
+            in
+            ( Reviewing { current | front = frontModel, back = backModel }
+            , Cmd.batch [ Cmd.map FrontMsg frontCmd, Cmd.map BackMsg backCmd ]
+            , NoOutMsg
+            )
+
+        _ ->
+            ( model, Cmd.none, NoOutMsg )
 
 
 subscriptions : Model -> Sub Msg

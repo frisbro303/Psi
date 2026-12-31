@@ -1,4 +1,4 @@
-module Pages.Settings exposing (Model, Msg, SyncUpdate(..), applySyncedPreamble, applySyncedRetention, dailyNewLimit, decodeFromStore, default, deferDays, desiredRetention, request, subscriptions, typstPreamble, update, view)
+module Pages.Settings exposing (Model, Msg, SyncUpdate(..), applySyncedRetention, dailyNewLimit, decodeFromStore, default, deferDays, desiredRetention, openPreamble, preambleDraft, request, subscriptions, update, view)
 
 import Browser.Events
 import Html exposing (Html, div, h3, label, option, select, text, textarea)
@@ -20,7 +20,7 @@ type alias Model =
     , dailyNewLimitInput : String
     , deferDays : Int
     , deferDaysInput : String
-    , typstPreamble : String
+    , preambleDraft : String
     , theme : Theme
     , highlightTree : Maybe Highlight.Node
     , highlightSeq : Int
@@ -59,7 +59,7 @@ default =
     , dailyNewLimitInput = "20"
     , deferDays = 2
     , deferDaysInput = "2"
-    , typstPreamble = ""
+    , preambleDraft = ""
     , theme = Theme.System
     , highlightTree = Nothing
     , highlightSeq = 0
@@ -74,9 +74,12 @@ desiredRetention model =
     toFloat model.retentionPercent / 100
 
 
-typstPreamble : Model -> String
-typstPreamble model =
-    model.typstPreamble
+{-| The preamble as edited on the settings page. The synced value lives in the
+ops log; this draft is only turned into an op when the user leaves the page.
+-}
+preambleDraft : Model -> String
+preambleDraft model =
+    model.preambleDraft
 
 
 dailyNewLimit : Model -> Int
@@ -100,7 +103,6 @@ encoder model =
         [ ( "retentionPercent", Encode.int model.retentionPercent )
         , ( "dailyNewLimit", Encode.int model.dailyNewLimit )
         , ( "deferDays", Encode.int model.deferDays )
-        , ( "typstPreamble", Encode.string model.typstPreamble )
         , ( "theme", Encode.string (Theme.toString model.theme) )
         ]
 
@@ -109,18 +111,16 @@ type alias StoredFields =
     { retentionPercent : Maybe Int
     , dailyNewLimit : Maybe Int
     , deferDays : Maybe Int
-    , typstPreamble : Maybe String
     , theme : Maybe String
     }
 
 
 decoder : Decode.Decoder StoredFields
 decoder =
-    Decode.map5 StoredFields
+    Decode.map4 StoredFields
         (Decode.maybe (Decode.field "retentionPercent" Decode.int))
         (Decode.maybe (Decode.field "dailyNewLimit" Decode.int))
         (Decode.maybe (Decode.field "deferDays" Decode.int))
-        (Decode.maybe (Decode.field "typstPreamble" Decode.string))
         (Decode.maybe (Decode.field "theme" Decode.string))
 
 
@@ -149,15 +149,11 @@ decodeFromStore loadedKey val =
                                 , dailyNewLimitInput = String.fromInt dailyNewLimitValue
                                 , deferDays = deferDaysValue
                                 , deferDaysInput = String.fromInt deferDaysValue
-                                , typstPreamble = Maybe.withDefault default.typstPreamble fields.typstPreamble
                                 , theme = fields.theme |> Maybe.map Theme.fromString |> Maybe.withDefault default.theme
                             }
                     in
                     ( model
-                    , Cmd.batch
-                        [ Port.highlightTypst (preambleRequestId model.highlightSeq) model.typstPreamble
-                        , Theme.setTheme model.theme
-                        ]
+                    , Theme.setTheme model.theme
                     )
                 )
 
@@ -194,7 +190,6 @@ type Msg
     | DeferDaysBlurred
     | ThemeChanged String
     | PreambleChanged String
-    | PreambleBlurred
     | GotHighlightTree String Decode.Value
     | HandlePressed Float
     | HandleDragged Float
@@ -205,7 +200,6 @@ type Msg
 
 type SyncUpdate
     = NoSyncUpdate
-    | PreambleCommitted String
     | RetentionCommitted Int
 
 
@@ -267,12 +261,9 @@ update msg model =
         PreambleChanged text_ ->
             let
                 newModel =
-                    { model | typstPreamble = text_, highlightSeq = model.highlightSeq + 1 }
+                    { model | preambleDraft = text_, highlightSeq = model.highlightSeq + 1 }
             in
             ( newModel, Port.highlightTypst (preambleRequestId newModel.highlightSeq) text_, NoSyncUpdate )
-
-        PreambleBlurred ->
-            ( model, save model, PreambleCommitted model.typstPreamble )
 
         KeyOutcome outcome ->
             case outcome of
@@ -319,13 +310,15 @@ update msg model =
             ( { model | scrollTop = scrollTop }, Cmd.none, NoSyncUpdate )
 
 
-applySyncedPreamble : String -> Model -> ( Model, Cmd Msg )
-applySyncedPreamble preamble model =
+{-| Start editing from the currently synced preamble.
+-}
+openPreamble : String -> Model -> ( Model, Cmd Msg )
+openPreamble preamble model =
     let
         newModel =
-            { model | typstPreamble = preamble, highlightSeq = model.highlightSeq + 1 }
+            { model | preambleDraft = preamble, highlightSeq = model.highlightSeq + 1 }
     in
-    ( newModel, Cmd.batch [ save newModel, Port.highlightTypst (preambleRequestId newModel.highlightSeq) preamble ] )
+    ( newModel, Port.highlightTypst (preambleRequestId newModel.highlightSeq) preamble )
 
 
 applySyncedRetention : Int -> Model -> ( Model, Cmd Msg )
@@ -432,19 +425,18 @@ view model =
                                         Highlight.view tree
 
                                     Nothing ->
-                                        text model.typstPreamble
+                                        text model.preambleDraft
                                 ]
                             ]
                         , textarea
                             [ id preambleFieldId
                             , class "note-editor-field"
                             , placeholder "Typst preamble"
-                            , value model.typstPreamble
+                            , value model.preambleDraft
                             , attribute "autocorrect" "off"
                             , attribute "autocapitalize" "off"
                             , spellcheck False
                             , onInput PreambleChanged
-                            , onBlur PreambleBlurred
                             , on "scroll" (Decode.map Scrolled (Decode.at [ "target", "scrollTop" ] Decode.float))
                             , Keymap.onKeyDown False KeyOutcome
                             ]

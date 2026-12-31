@@ -1,4 +1,4 @@
-module Typst.Editor exposing (Model, Msg, OutMsg(..), currentSource, init, initWithSource, isBlank, recompile, requestFocus, subscriptions, update, view)
+module Typst.Editor exposing (Model, Msg, OutMsg(..), currentSource, init, initWithSource, isBlank, preambleChanged, recompile, requestFocus, subscriptions, update, view)
 
 import Browser.Events
 import Dict exposing (Dict)
@@ -149,12 +149,18 @@ type Msg
     | HandleReleased
     | Scrolled Float
     | Recompile
+    | PreambleChanged String
     | KeyOutcome Keymap.Outcome
 
 
 requestFocus : Msg
 requestFocus =
     FocusRequested
+
+
+preambleChanged : String -> Msg
+preambleChanged =
+    PreambleChanged
 
 
 recompile : Msg
@@ -382,6 +388,9 @@ update msg model =
                 , Port.compileTypst (requestId newModel.id newModel.requestSeq) newModel.preamble source (Images.attachments newModel.knownImages newModel.pendingImages source)
                 , NoOutMsg
                 )
+
+        PreambleChanged preamble ->
+            update Recompile { model | preamble = preamble }
 
         KeyOutcome outcome ->
             case outcome of
