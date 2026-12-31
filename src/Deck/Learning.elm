@@ -1,43 +1,76 @@
-module Deck.Learning exposing (Outcome(..), advance, initialStep)
-
-import Deck.FSRS exposing (Rating(..))
-import Time exposing (Posix)
+module Deck.Learning exposing (Steps, again, first, good, hard, learnAhead, minute)
 
 
-totalSteps : Int
-totalSteps =
-    2
+minute : Int
+minute =
+    60000
 
 
-initialStep : Int
-initialStep =
-    0
+learnAhead : Int
+learnAhead =
+    20 * minute
 
 
-type Outcome
-    = StillLearning { step : Int, due : Posix }
-    | Graduated
+type alias Steps =
+    { relearning : Bool
+    , left : Int
+    }
 
 
-advance : Posix -> Rating -> Int -> Outcome
-advance now rating step =
-    case rating of
-        Easy ->
-            Graduated
+delays : Bool -> List Int
+delays relearning =
+    if relearning then
+        [ 10 * minute ]
 
-        Again ->
-            StillLearning { step = initialStep, due = now }
+    else
+        [ minute, 10 * minute ]
 
-        Hard ->
-            StillLearning { step = step, due = now }
 
-        Good ->
-            let
-                nextStep =
-                    step + 1
-            in
-            if nextStep >= totalSteps then
-                Graduated
+first : Bool -> Steps
+first relearning =
+    { relearning = relearning, left = List.length (delays relearning) }
 
-            else
-                StillLearning { step = nextStep, due = now }
+
+at : Steps -> Int
+at steps =
+    List.length (delays steps.relearning) - steps.left
+
+
+delayAt : Steps -> Maybe Int
+delayAt steps =
+    List.drop (at steps) (delays steps.relearning) |> List.head
+
+
+again : Bool -> Maybe ( Int, Steps )
+again relearning =
+    let
+        steps =
+            first relearning
+    in
+    delayAt steps |> Maybe.map (\delay -> ( delay, steps ))
+
+
+hard : Steps -> Maybe Int
+hard steps =
+    case ( at steps, delays steps.relearning ) of
+        ( 0, one :: two :: _ ) ->
+            Just ((one + two) // 2)
+
+        ( 0, [ one ] ) ->
+            Just (min (one * 3 // 2) (one + 1440 * minute))
+
+        _ ->
+            delayAt steps
+
+
+good : Steps -> Maybe ( Int, Steps )
+good steps =
+    if steps.left > 1 then
+        let
+            next =
+                { steps | left = steps.left - 1 }
+        in
+        delayAt next |> Maybe.map (\delay -> ( delay, next ))
+
+    else
+        Nothing

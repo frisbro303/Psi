@@ -115,7 +115,7 @@ suite =
                         Deck.introducedCardIds opsLog
 
                     asCard id =
-                        { id = id, front = "", back = "", fsrs = FSRS.initialState now, learningStep = Nothing }
+                        { id = id, front = "", back = "", fsrs = FSRS.initialState now, steps = Nothing }
                 in
                 ( Deck.isIntroduced introduced (asCard card1), Deck.isIntroduced introduced (asCard card2) )
                     |> Expect.equal ( False, True )
@@ -130,4 +130,37 @@ suite =
                             ]
                 in
                 Deck.newCardsToday now opsLog |> Expect.equal 1
+        , test "a learning card that is due comes before a review card due earlier" <|
+            \_ ->
+                let
+                    opsLog =
+                        OpsLog.fromList
+                            [ createCard 1 card1
+                            , createCard 2 card2
+                            , op 3 3 (ReviewCard { id = card1, rating = Easy })
+                            , op 4 (10 * 86400000) (ReviewCard { id = card2, rating = Good })
+                            ]
+
+                    at =
+                        Time.millisToPosix (400 * 86400000)
+                in
+                Deck.nextDue 20 at opsLog (Deck.fromOpsLog 0.9 opsLog)
+                    |> Maybe.map .id
+                    |> Expect.equal (Just card2)
+        , test "with nothing due, a learning card is shown up to twenty minutes early" <|
+            \_ ->
+                let
+                    opsLog =
+                        OpsLog.fromList
+                            [ createCard 1 card1
+                            , op 2 2 (ReviewCard { id = card1, rating = Good })
+                            ]
+
+                    deck =
+                        Deck.fromOpsLog 0.9 opsLog
+                in
+                ( Deck.nextDue 20 (Time.millisToPosix 3) opsLog deck |> Maybe.map .id
+                , Deck.nextDue 20 (Time.millisToPosix 2) OpsLog.emptyOpsLog (Deck.fromOpsLog 0.9 (OpsLog.fromList [ createCard 1 card1, op 2 2 (ReviewCard { id = card1, rating = Easy }) ]))
+                )
+                    |> Expect.equal ( Just card1, Nothing )
         ]

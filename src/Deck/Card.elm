@@ -1,7 +1,7 @@
-module Deck.Card exposing (Card, CardId, defer, isDue, new, resetToLearning, review)
+module Deck.Card exposing (Card, CardId, defer, isDue, isLearning, new, resetToLearning, review)
 
-import Deck.FSRS as FSRS exposing (Rating)
-import Deck.Learning as Learning
+import Deck.FSRS as FSRS exposing (Rating(..))
+import Deck.Learning as Learning exposing (Steps)
 import Time exposing (Posix)
 import UUID exposing (UUID)
 
@@ -15,7 +15,7 @@ type alias Card =
     , front : String
     , back : String
     , fsrs : FSRS.State
-    , learningStep : Maybe Int
+    , steps : Maybe Steps
     }
 
 
@@ -25,37 +25,104 @@ new id front back now =
     , front = front
     , back = back
     , fsrs = FSRS.initialState now
-    , learningStep = Just Learning.initialStep
+    , steps = Nothing
     }
+
+
+isLearning : Card -> Bool
+isLearning card =
+    card.steps /= Nothing
 
 
 review : Float -> Posix -> Rating -> Card -> Card
 review desiredRetention now rating card =
-    case card.learningStep of
-        Just currentStep ->
-            case Learning.advance now rating currentStep of
-                Learning.StillLearning { step, due } ->
-                    { card
-                        | learningStep = Just step
-                        , fsrs = setFsrsDue now due card.fsrs
-                    }
+    let
+        isNew =
+            FSRS.isNew card.fsrs
 
-                Learning.Graduated ->
-                    { card
-                        | learningStep = Nothing
-                        , fsrs = FSRS.review desiredRetention now rating card.fsrs
-                    }
+        was =
+            if isNew then
+                Nothing
 
-        Nothing ->
-            { card | fsrs = FSRS.review desiredRetention now rating card.fsrs }
+            else
+                Just ( card.fsrs.stability, card.fsrs.difficulty )
+
+        elapsed =
+            toFloat (FSRS.elapsedDays card.fsrs.lastReview now)
+
+        ( stability, difficulty ) =
+            FSRS.memory was elapsed rating
+
+        after delay nextSteps =
+            { card
+                | fsrs = { due = later delay now, stability = stability, difficulty = difficulty, lastReview = now }
+                , steps = nextSteps
+            }
+
+        days s =
+            FSRS.intervalDays desiredRetention s
+
+        graduated d =
+            after (round (d * 86400000)) Nothing
+
+        steps =
+            case ( card.steps, isNew ) of
+                ( Just current, _ ) ->
+                    Just current
+
+                ( Nothing, True ) ->
+                    Just (Learning.first False)
+
+                ( Nothing, False ) ->
+                    Nothing
+    in
+    case ( steps, rating ) of
+        ( Nothing, Again ) ->
+            case Learning.again True of
+                Just ( delay, relearning ) ->
+                    after delay (Just relearning)
+
+                Nothing ->
+                    graduated (days stability)
+
+        ( Nothing, _ ) ->
+            graduated (days stability)
+
+        ( Just current, Again ) ->
+            case Learning.again current.relearning of
+                Just ( delay, restarted ) ->
+                    after delay (Just restarted)
+
+                Nothing ->
+                    graduated (days stability)
+
+        ( Just current, Hard ) ->
+            case Learning.hard current of
+                Just delay ->
+                    after delay (Just current)
+
+                Nothing ->
+                    graduated (days stability)
+
+        ( Just current, Good ) ->
+            case Learning.good current of
+                Just ( delay, next ) ->
+                    after delay (Just next)
+
+                Nothing ->
+                    graduated (days stability)
+
+        ( Just _, Easy ) ->
+            let
+                ( goodStability, _ ) =
+                    FSRS.memory was elapsed Good
+            in
+            graduated (max (days stability) (toFloat (round (days goodStability)) + 1))
 
 
 resetToLearning : Posix -> Card -> Card
 resetToLearning now card =
-    { card
-        | fsrs = FSRS.initialState now
-        , learningStep = Just Learning.initialStep
-    }
+    { card | fsrs = FSRS.initialState now, steps = Nothing }
 
 
 defer : Int -> Posix -> Card -> Card
@@ -64,17 +131,12 @@ defer days now card =
         fsrs =
             card.fsrs
     in
-    { card | fsrs = { fsrs | due = addDays days now } }
+    { card | fsrs = { fsrs | due = later (days * 86400000) now } }
 
 
-addDays : Int -> Posix -> Posix
-addDays days t =
-    Time.millisToPosix (Time.posixToMillis t + days * 86400000)
-
-
-setFsrsDue : Posix -> Posix -> FSRS.State -> FSRS.State
-setFsrsDue now due fsrs =
-    { fsrs | due = due, lastReview = now }
+later : Int -> Posix -> Posix
+later millis t =
+    Time.millisToPosix (Time.posixToMillis t + millis)
 
 
 isDue : Posix -> Card -> Bool

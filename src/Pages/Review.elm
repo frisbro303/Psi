@@ -16,7 +16,7 @@ import Typst.Editor as Editor
 
 type Model
     = NotAsked
-    | Empty
+    | Empty (Maybe Int)
     | Reviewing CurrentCard
 
 
@@ -122,7 +122,13 @@ update context msg model =
             in
             case Deck.nextDue context.settings.dailyNewLimit now context.log deck of
                 Nothing ->
-                    ( Empty, Cmd.none, NoOutMsg )
+                    ( Empty
+                        (Deck.learningLater now deck
+                            |> Maybe.map (\card -> Time.posixToMillis card.fsrs.due - Time.posixToMillis now)
+                        )
+                    , Cmd.none
+                    , NoOutMsg
+                    )
 
                 Just card ->
                     let
@@ -283,6 +289,9 @@ subscriptions model =
                 , Sub.map BackMsg (Editor.subscriptions current.back)
                 ]
 
+        Empty (Just _) ->
+            Time.every 15000 GotTimeForPick
+
         _ ->
             Sub.none
 
@@ -293,10 +302,19 @@ view deferDays isLoggedIn model =
         NotAsked ->
             p [ class "review-empty" ] [ text "Loading..." ]
 
-        Empty ->
+        Empty learningIn ->
             div [ class "review-empty-state" ]
                 ([ p [ class "review-empty" ] [ text "No cards due." ]
-                 , p [ class "review-empty review-empty-subtitle" ] [ text "Great work, you're all caught up." ]
+                 , p [ class "review-empty review-empty-subtitle" ]
+                    [ text
+                        (case learningIn of
+                            Just millis ->
+                                "A card you're learning comes back in " ++ String.fromInt (max 1 (ceiling (toFloat millis / 60000))) ++ " min."
+
+                            Nothing ->
+                                "Great work, you're all caught up."
+                        )
+                    ]
                  , button [ class "button-primary", onClick AddCardClicked ] [ text "Add a card now" ]
                  ]
                     ++ (if isLoggedIn then

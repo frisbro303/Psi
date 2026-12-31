@@ -5,7 +5,9 @@ module Deck.FSRS exposing
     , defaultDesiredRetention
     , elapsedDays
     , initialState
+    , intervalDays
     , isNew
+    , memory
     , retrievability
     , review
     )
@@ -169,7 +171,8 @@ forgetStability difficulty stability r =
     min newStability newStabilityMin
 
 
-nextIntervalDays desiredRetention stability =
+intervalDays : Float -> Float -> Float
+intervalDays desiredRetention stability =
     max 1 ((stability / factor) * (desiredRetention ^ (1 / decay) - 1))
 
 
@@ -186,34 +189,44 @@ isNew state =
     state.difficulty == 0
 
 
+memory : Maybe ( Float, Float ) -> Float -> Rating -> ( Float, Float )
+memory was elapsed rating =
+    case was of
+        Nothing ->
+            ( initialStability rating, initialDifficulty rating )
+
+        Just ( stability, difficulty ) ->
+            let
+                r =
+                    retrievability elapsed stability
+
+                next =
+                    if elapsed <= 0 then
+                        shortTermStability stability rating
+
+                    else if rating == Again then
+                        forgetStability difficulty stability r
+
+                    else
+                        recallStability difficulty stability r rating
+            in
+            ( clamp 0.001 36500 next, nextDifficulty difficulty rating )
+
+
 review : Float -> Posix -> Rating -> State -> State
 review desiredRetention now rating state =
     let
-        ( newDifficulty, newStability ) =
+        was =
             if isNew state then
-                ( initialDifficulty rating, initialStability rating )
+                Nothing
 
             else
-                let
-                    elapsed =
-                        toFloat (elapsedDays state.lastReview now)
+                Just ( state.stability, state.difficulty )
 
-                    r =
-                        retrievability elapsed state.stability
-
-                    stability =
-                        if elapsed <= 0 then
-                            shortTermStability state.stability rating
-
-                        else if rating == Again then
-                            forgetStability state.difficulty state.stability r
-
-                        else
-                            recallStability state.difficulty state.stability r rating
-                in
-                ( nextDifficulty state.difficulty rating, clamp 0.001 36500 stability )
+        ( newStability, newDifficulty ) =
+            memory was (toFloat (elapsedDays state.lastReview now)) rating
     in
-    { due = addDays (nextIntervalDays desiredRetention newStability) now
+    { due = addDays (intervalDays desiredRetention newStability) now
     , stability = newStability
     , difficulty = newDifficulty
     , lastReview = now

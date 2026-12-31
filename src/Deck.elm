@@ -1,10 +1,11 @@
-module Deck exposing (Deck, fromOpsLog, introducedCardIds, isIntroduced, newCardsToday, nextDue, toList)
+module Deck exposing (Deck, fromOpsLog, introducedCardIds, isIntroduced, learningLater, newCardsToday, nextDue, toList)
 
 import Dict exposing (Dict)
 import Ops.Op exposing (Op, OpKind(..))
 import Ops.OpsLog as OpsLog exposing (OpsLog)
 import Deck.Card as Card
 import Deck.FSRS as FSRS
+import Deck.Learning as Learning
 import Set
 import Time exposing (Posix)
 import UUID
@@ -24,13 +25,6 @@ toList (Deck { cards }) =
     Dict.values cards
 
 
-getDue : Posix -> Deck -> List Card.Card
-getDue now (Deck { cards }) =
-    cards
-        |> Dict.values
-        |> List.filter (Card.isDue now)
-
-
 nextDue : Int -> Posix -> OpsLog -> Deck -> Maybe Card.Card
 nextDue dailyNewLimit now opsLog deck =
     let
@@ -39,9 +33,39 @@ nextDue dailyNewLimit now opsLog deck =
 
         introduced =
             introducedCardIds opsLog
+
+        shown =
+            toList deck
+                |> List.filter (\card -> Card.isDue now card && (allowNewIntroductions || isIntroduced introduced card))
+
+        earliest =
+            List.sortBy (\card -> Time.posixToMillis card.fsrs.due) >> List.head
     in
-    getDue now deck
-        |> List.filter (\card -> allowNewIntroductions || isIntroduced introduced card)
+    case earliest (List.filter Card.isLearning shown) of
+        Just card ->
+            Just card
+
+        Nothing ->
+            case earliest shown of
+                Just card ->
+                    Just card
+
+                Nothing ->
+                    learningLater now deck
+                        |> Maybe.andThen
+                            (\card ->
+                                if Time.posixToMillis card.fsrs.due <= Time.posixToMillis now + Learning.learnAhead then
+                                    Just card
+
+                                else
+                                    Nothing
+                            )
+
+
+learningLater : Posix -> Deck -> Maybe Card.Card
+learningLater now deck =
+    toList deck
+        |> List.filter (\card -> Card.isLearning card && not (Card.isDue now card))
         |> List.sortBy (\card -> Time.posixToMillis card.fsrs.due)
         |> List.head
 
