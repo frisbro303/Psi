@@ -1,11 +1,11 @@
 module Ops.Op exposing (Change, Op, OpId(..), OpKind(..), Stamp, encoder, idString, listDecoder, stamp)
 
+import Deck.Card exposing (CardId, Source)
+import Deck.FSRS exposing (Rating(..))
 import Iso8601
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Random
-import Deck.Card exposing (CardId, Source)
-import Deck.FSRS exposing (Rating(..))
 import Time exposing (Posix)
 import UUID exposing (UUID)
 

@@ -43,4 +43,3 @@ fromOpsLog before opsLog =
         )
         before
         opsLog
-

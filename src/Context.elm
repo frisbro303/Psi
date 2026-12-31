@@ -1,10 +1,10 @@
 module Context exposing (Context, fromLog)
 
+import Deck.Settings as Settings exposing (Settings)
 import Device exposing (Device)
 import Dict exposing (Dict)
 import Ops.Op exposing (OpKind(..))
 import Ops.OpsLog as OpsLog exposing (OpsLog)
-import Deck.Settings as Settings exposing (Settings)
 
 
 type alias Context =

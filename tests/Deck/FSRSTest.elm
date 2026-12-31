@@ -1,7 +1,7 @@
 module Deck.FSRSTest exposing (suite)
 
-import Expect
 import Deck.FSRS as FSRS exposing (Rating(..))
+import Expect
 import Test exposing (Test, describe, test)
 import Time
 

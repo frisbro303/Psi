@@ -1,11 +1,11 @@
 module Deck.CardTest exposing (suite)
 
-import Expect
-import Random
 import Deck.Card as Card
 import Deck.FSRS exposing (Rating(..))
-import Test exposing (Test, describe, test)
 import Deck.Learning exposing (minute)
+import Expect
+import Random
+import Test exposing (Test, describe, test)
 import Time
 import UUID exposing (UUID)
 

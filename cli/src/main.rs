@@ -62,8 +62,10 @@ fn open() -> Result<Connection, String> {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
     let conn = Connection::open(path).map_err(|e| e.to_string())?;
-    conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(|e| e.to_string())?;
-    conn.pragma_update(None, "journal_mode", "WAL").map_err(|e| e.to_string())?;
+    conn.busy_timeout(std::time::Duration::from_secs(5))
+        .map_err(|e| e.to_string())?;
+    conn.pragma_update(None, "journal_mode", "WAL")
+        .map_err(|e| e.to_string())?;
     conn.execute(
         "CREATE TABLE IF NOT EXISTS ops_log (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, entry TEXT NOT NULL, synced INTEGER NOT NULL DEFAULT 0)",
         [],
@@ -73,7 +75,11 @@ fn open() -> Result<Connection, String> {
 }
 
 fn iso(millis: i64) -> String {
-    Utc.timestamp_millis_opt(millis).single().unwrap_or_default().format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string()
+    Utc.timestamp_millis_opt(millis)
+        .single()
+        .unwrap_or_default()
+        .format("%Y-%m-%dT%H:%M:%S%.3fZ")
+        .to_string()
 }
 
 fn now() -> i64 {
@@ -88,7 +94,9 @@ fn insert(conn: &mut Connection, ops: &[(String, i64, Value)]) -> Result<usize, 
             .prepare("INSERT OR IGNORE INTO ops_log (id, created_at, entry, synced) VALUES (?1, ?2, ?3, 0)")
             .map_err(|e| e.to_string())?;
         for (id, millis, entry) in ops {
-            inserted += stmt.execute(params![id, iso(*millis), entry.to_string()]).map_err(|e| e.to_string())?;
+            inserted += stmt
+                .execute(params![id, iso(*millis), entry.to_string()])
+                .map_err(|e| e.to_string())?;
         }
     }
     tx.commit().map_err(|e| e.to_string())?;
@@ -96,11 +104,16 @@ fn insert(conn: &mut Connection, ops: &[(String, i64, Value)]) -> Result<usize, 
 }
 
 fn hash_of(path: &str) -> String {
-    std::fs::read(path).map(|bytes| format!("{:x}", Sha256::digest(bytes))).unwrap_or_default()
+    std::fs::read(path)
+        .map(|bytes| format!("{:x}", Sha256::digest(bytes)))
+        .unwrap_or_default()
 }
 
 fn source_json(source: &NewSource, hashes: &mut HashMap<String, String>) -> Value {
-    let hash = hashes.entry(source.path.clone()).or_insert_with(|| hash_of(&source.path)).clone();
+    let hash = hashes
+        .entry(source.path.clone())
+        .or_insert_with(|| hash_of(&source.path))
+        .clone();
     json!({ "path": source.path, "hash": hash, "page": source.page, "quote": source.quote })
 }
 
@@ -114,7 +127,9 @@ fn create(id: &str, front: &str, back: &str, source: Option<Value>) -> Value {
 
 fn add() -> Result<String, String> {
     let mut input = String::new();
-    std::io::stdin().read_to_string(&mut input).map_err(|e| e.to_string())?;
+    std::io::stdin()
+        .read_to_string(&mut input)
+        .map_err(|e| e.to_string())?;
     let cards: Vec<NewCard> = serde_json::from_str(&input).map_err(|e| e.to_string())?;
     let mut hashes = HashMap::new();
     let at = now();
@@ -123,9 +138,16 @@ fn add() -> Result<String, String> {
         .iter()
         .map(|card| {
             let id = Uuid::new_v4().to_string();
-            let source = card.source.as_ref().map(|source| source_json(source, &mut hashes));
+            let source = card
+                .source
+                .as_ref()
+                .map(|source| source_json(source, &mut hashes));
             ids.push(id.clone());
-            (Uuid::new_v4().to_string(), at, create(&id, &card.front, &card.back, source))
+            (
+                Uuid::new_v4().to_string(),
+                at,
+                create(&id, &card.front, &card.back, source),
+            )
         })
         .collect();
     insert(&mut open()?, &ops)?;
@@ -137,8 +159,16 @@ fn delete(ids: &[String]) -> Result<String, String> {
         return Err(USAGE.into());
     }
     let at = now();
-    let ops: Vec<(String, i64, Value)> =
-        ids.iter().map(|id| (Uuid::new_v4().to_string(), at, json!({ "kind": "DeleteCard", "id": id }))).collect();
+    let ops: Vec<(String, i64, Value)> = ids
+        .iter()
+        .map(|id| {
+            (
+                Uuid::new_v4().to_string(),
+                at,
+                json!({ "kind": "DeleteCard", "id": id }),
+            )
+        })
+        .collect();
     let inserted = insert(&mut open()?, &ops)?;
     Ok(json!({ "deleted": inserted }).to_string())
 }
@@ -155,7 +185,9 @@ fn list(args: &[String]) -> Result<String, String> {
         }
     }
     let conn = open()?;
-    let mut stmt = conn.prepare("SELECT entry FROM ops_log ORDER BY created_at, id").map_err(|e| e.to_string())?;
+    let mut stmt = conn
+        .prepare("SELECT entry FROM ops_log ORDER BY created_at, id")
+        .map_err(|e| e.to_string())?;
     let entries = stmt
         .query_map([], |row| row.get::<_, String>(0))
         .map_err(|e| e.to_string())?
@@ -187,9 +219,18 @@ fn list(args: &[String]) -> Result<String, String> {
     let shown: Vec<&Value> = order
         .iter()
         .filter_map(|id| cards.get(id))
-        .filter(|card| source_filter.as_ref().map_or(true, |path| card["source"]["path"].as_str() == Some(path)))
         .filter(|card| {
-            let text = format!("{} {}", card["front"].as_str().unwrap_or_default(), card["back"].as_str().unwrap_or_default()).to_lowercase();
+            source_filter
+                .as_ref()
+                .map_or(true, |path| card["source"]["path"].as_str() == Some(path))
+        })
+        .filter(|card| {
+            let text = format!(
+                "{} {}",
+                card["front"].as_str().unwrap_or_default(),
+                card["back"].as_str().unwrap_or_default()
+            )
+            .to_lowercase();
             words.iter().all(|word| text.contains(word.as_str()))
         })
         .collect();
@@ -198,10 +239,25 @@ fn list(args: &[String]) -> Result<String, String> {
 
 fn import_tau(file: &str) -> Result<String, String> {
     let text = std::fs::read_to_string(file).map_err(|e| e.to_string())?;
-    let lines: Vec<Value> = text.lines().filter_map(|line| serde_json::from_str(line).ok()).collect();
-    let earliest = lines.iter().filter_map(|line| line["add"]["t"].as_i64()).min().unwrap_or_else(now);
-    let card_id = |tau_id: &str| Uuid::new_v5(&Uuid::NAMESPACE_URL, format!("tau-card:{tau_id}").as_bytes()).to_string();
-    let op_id = |key: String| Uuid::new_v5(&Uuid::NAMESPACE_URL, format!("tau-op:{key}").as_bytes()).to_string();
+    let lines: Vec<Value> = text
+        .lines()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect();
+    let earliest = lines
+        .iter()
+        .filter_map(|line| line["add"]["t"].as_i64())
+        .min()
+        .unwrap_or_else(now);
+    let card_id = |tau_id: &str| {
+        Uuid::new_v5(
+            &Uuid::NAMESPACE_URL,
+            format!("tau-card:{tau_id}").as_bytes(),
+        )
+        .to_string()
+    };
+    let op_id = |key: String| {
+        Uuid::new_v5(&Uuid::NAMESPACE_URL, format!("tau-op:{key}").as_bytes()).to_string()
+    };
 
     let mut live: HashMap<String, (i64, Value, Vec<(i64, i64)>)> = HashMap::new();
     let mut order: Vec<String> = Vec::new();
@@ -218,7 +274,11 @@ fn import_tau(file: &str) -> Result<String, String> {
             order.retain(|seen| seen != id);
         } else if let Some(review) = line.get("review") {
             let id = review["id"].as_str().unwrap_or_default();
-            if let (Some(card), Some(t), Some(rating)) = (live.get_mut(id), review["t"].as_i64(), review["rating"].as_i64()) {
+            if let (Some(card), Some(t), Some(rating)) = (
+                live.get_mut(id),
+                review["t"].as_i64(),
+                review["rating"].as_i64(),
+            ) {
                 card.2.push((t, rating));
             }
         }
@@ -230,17 +290,29 @@ fn import_tau(file: &str) -> Result<String, String> {
     for tau_id in &order {
         let (t, add, card_reviews) = &live[tau_id];
         let id = card_id(tau_id);
-        let source = add.get("source").filter(|source| source.is_object()).map(|source| {
-            source_json(
-                &NewSource {
-                    path: source["path"].as_str().unwrap_or_default().into(),
-                    page: source["page"].as_i64().unwrap_or_default(),
-                    quote: source["quote"].as_str().unwrap_or_default().into(),
-                },
-                &mut hashes,
-            )
-        });
-        ops.push((op_id(format!("{tau_id}:add:{t}")), *t, create(&id, add["front"].as_str().unwrap_or_default(), add["back"].as_str().unwrap_or_default(), source)));
+        let source = add
+            .get("source")
+            .filter(|source| source.is_object())
+            .map(|source| {
+                source_json(
+                    &NewSource {
+                        path: source["path"].as_str().unwrap_or_default().into(),
+                        page: source["page"].as_i64().unwrap_or_default(),
+                        quote: source["quote"].as_str().unwrap_or_default().into(),
+                    },
+                    &mut hashes,
+                )
+            });
+        ops.push((
+            op_id(format!("{tau_id}:add:{t}")),
+            *t,
+            create(
+                &id,
+                add["front"].as_str().unwrap_or_default(),
+                add["back"].as_str().unwrap_or_default(),
+                source,
+            ),
+        ));
         for (review_t, rating) in card_reviews {
             let rating = match rating {
                 1 => "Again",
@@ -248,7 +320,11 @@ fn import_tau(file: &str) -> Result<String, String> {
                 4 => "Easy",
                 _ => "Good",
             };
-            ops.push((op_id(format!("{tau_id}:review:{review_t}")), *review_t, json!({ "kind": "ReviewCard", "id": id, "rating": rating })));
+            ops.push((
+                op_id(format!("{tau_id}:review:{review_t}")),
+                *review_t,
+                json!({ "kind": "ReviewCard", "id": id, "rating": rating }),
+            ));
             reviews += 1;
         }
     }

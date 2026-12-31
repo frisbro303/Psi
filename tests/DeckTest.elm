@@ -1,11 +1,11 @@
 module DeckTest exposing (suite)
 
+import Deck
+import Deck.FSRS as FSRS exposing (Rating(..))
 import Expect
 import Ops.Op exposing (Op, OpId(..), OpKind(..))
 import Ops.OpsLog as OpsLog
 import Random
-import Deck.FSRS as FSRS exposing (Rating(..))
-import Deck
 import Test exposing (Test, describe, test)
 import Time
 import UUID exposing (UUID)

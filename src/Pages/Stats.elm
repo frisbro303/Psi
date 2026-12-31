@@ -1,13 +1,13 @@
 module Pages.Stats exposing (Model, Msg, init, requestSummary, update, view)
 
 import Context exposing (Context)
+import Deck
+import Deck.Settings as Settings
 import Html exposing (Html, div, h3, option, p, select, text)
 import Html.Attributes exposing (class, selected, value)
 import Html.Events exposing (onInput)
 import Pages.Stats.Charts as Charts
 import Pages.Stats.Data as Data exposing (Forecast, History, Summary)
-import Deck
-import Deck.Settings as Settings
 import Task
 import Time
 

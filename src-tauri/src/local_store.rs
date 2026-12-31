@@ -1,7 +1,11 @@
 use tauri_plugin_store::StoreExt;
 
 #[tauri::command]
-pub fn store_set(app: tauri::AppHandle, key: String, value: serde_json::Value) -> Result<(), String> {
+pub fn store_set(
+    app: tauri::AppHandle,
+    key: String,
+    value: serde_json::Value,
+) -> Result<(), String> {
     let store = app.store("app.json").map_err(|e| e.to_string())?;
     store.set(key, value);
     store.save().map_err(|e| e.to_string())?;

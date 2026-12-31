@@ -1,14 +1,14 @@
 module Pages.Review exposing (Model, Msg, OutMsg(..), editBack, editFront, init, isIdle, isRevealed, preambleChanged, rate, requestPick, reveal, subscriptions, themeChanged, update, view, viewActions)
 
 import Context exposing (Context)
+import Deck
+import Deck.Card as Card
+import Deck.FSRS exposing (Rating(..))
+import Deck.Settings as Settings
 import Html exposing (Html, button, div, hr, p, span, text)
 import Html.Attributes exposing (class)
 import Html.Events exposing (onClick)
 import Ops.Op exposing (Change, OpKind(..))
-import Deck.Card as Card
-import Deck.FSRS exposing (Rating(..))
-import Deck
-import Deck.Settings as Settings
 import Task
 import Time
 import Typst.Editor as Editor

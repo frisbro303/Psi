@@ -3,7 +3,6 @@ module Main exposing (main)
 import Browser
 import Browser.Events
 import Context exposing (Context)
-import Local.Data as Data
 import Device exposing (Device)
 import Frame
 import Html exposing (Html, button, div, h3, text)
@@ -12,6 +11,7 @@ import Html.Events exposing (onClick)
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Keys
+import Local.Data as Data
 import Local.Db as Db
 import Local.Store as Store
 import Ops.Op as Op exposing (Change)
@@ -29,8 +29,8 @@ import Sync.Session as Session exposing (Session, SessionUpdate(..))
 import Sync.SessionLifecycle as SessionLifecycle
 import Task
 import Theme
-import Typst.Port as Port
 import Time
+import Typst.Port as Port
 import Zoom
 
 

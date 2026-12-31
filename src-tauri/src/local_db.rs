@@ -5,8 +5,10 @@ fn get_connection(app: &tauri::AppHandle) -> Result<Connection, String> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let conn = Connection::open(dir.join("app.db")).map_err(|e| e.to_string())?;
-    conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(|e| e.to_string())?;
-    conn.pragma_update(None, "journal_mode", "WAL").map_err(|e| e.to_string())?;
+    conn.busy_timeout(std::time::Duration::from_secs(5))
+        .map_err(|e| e.to_string())?;
+    conn.pragma_update(None, "journal_mode", "WAL")
+        .map_err(|e| e.to_string())?;
     conn.execute(
         "CREATE TABLE IF NOT EXISTS ops_log (
             id TEXT PRIMARY KEY,
@@ -80,7 +82,12 @@ pub fn db_mark_synced(app: tauri::AppHandle, ids: Vec<String>) -> Result<(), Str
 }
 
 fn state(conn: &Connection, key: &str) -> Option<String> {
-    conn.query_row("SELECT value FROM sync_state WHERE key = ?1", params![key], |row| row.get(0)).ok()
+    conn.query_row(
+        "SELECT value FROM sync_state WHERE key = ?1",
+        params![key],
+        |row| row.get(0),
+    )
+    .ok()
 }
 
 fn set_state(conn: &Connection, key: &str, value: &str) -> Result<(), String> {
@@ -96,10 +103,13 @@ fn set_state(conn: &Connection, key: &str, value: &str) -> Result<(), String> {
 pub fn db_sync_cursor(app: tauri::AppHandle, server: String) -> Result<i64, String> {
     let mut conn = get_connection(&app)?;
     if state(&conn, "server").as_deref() == Some(server.as_str()) {
-        return Ok(state(&conn, "seq").and_then(|seq| seq.parse().ok()).unwrap_or(0));
+        return Ok(state(&conn, "seq")
+            .and_then(|seq| seq.parse().ok())
+            .unwrap_or(0));
     }
     let tx = conn.transaction().map_err(|e| e.to_string())?;
-    tx.execute("UPDATE ops_log SET synced = 0", []).map_err(|e| e.to_string())?;
+    tx.execute("UPDATE ops_log SET synced = 0", [])
+        .map_err(|e| e.to_string())?;
     set_state(&tx, "server", &server)?;
     set_state(&tx, "seq", "0")?;
     tx.commit().map_err(|e| e.to_string())?;

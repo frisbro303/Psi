@@ -1,11 +1,11 @@
 module Deck exposing (Deck, fromOpsLog, introducedCardIds, isIntroduced, learningLater, newCardsToday, nextDue, toList)
 
-import Dict exposing (Dict)
-import Ops.Op exposing (Op, OpKind(..))
-import Ops.OpsLog as OpsLog exposing (OpsLog)
 import Deck.Card as Card
 import Deck.FSRS as FSRS
 import Deck.Learning as Learning
+import Dict exposing (Dict)
+import Ops.Op exposing (Op, OpKind(..))
+import Ops.OpsLog as OpsLog exposing (OpsLog)
 import Set
 import Time exposing (Posix)
 import UUID

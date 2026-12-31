@@ -1,12 +1,12 @@
 module Pages.Settings exposing (Model, Msg, OutMsg(..), default, open, preambleDraft, subscriptions, update, view)
 
 import Context exposing (Context)
+import Deck.Settings as Settings exposing (Settings)
 import Device exposing (Device)
 import Html exposing (Html, div, h3, label, option, select, text)
 import Html.Attributes as Attr exposing (class, for, id, selected, type_, value)
 import Html.Events exposing (onBlur, onInput)
 import Ops.Op exposing (Change, OpKind(..))
-import Deck.Settings as Settings exposing (Settings)
 import Theme exposing (Theme)
 import Typst.Field as Field exposing (Field)
 import Typst.Keymap as Keymap

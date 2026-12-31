@@ -1,4 +1,4 @@
-port module Local.Db exposing (failed, insertLocalOp, requestSyncCursor, setSyncCursor, syncCursorLoaded, insertLocalOps, insertSyncedOps, markSynced, opsLoaded, pendingOpsLoaded, requestOps, requestPendingOps)
+port module Local.Db exposing (failed, insertLocalOp, insertLocalOps, insertSyncedOps, markSynced, opsLoaded, pendingOpsLoaded, requestOps, requestPendingOps, requestSyncCursor, setSyncCursor, syncCursorLoaded)
 
 import Json.Decode as Decode
 import Json.Encode as Encode

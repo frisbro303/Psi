@@ -13,11 +13,11 @@ module Pages.Stats.Data exposing
     )
 
 import Date exposing (Date)
+import Deck exposing (Deck)
+import Deck.FSRS as FSRS exposing (Rating(..))
 import Dict exposing (Dict)
 import Ops.Op exposing (OpKind(..))
 import Ops.OpsLog as OpsLog exposing (OpsLog)
-import Deck.FSRS as FSRS exposing (Rating(..))
-import Deck exposing (Deck)
 import Set
 import Time
 

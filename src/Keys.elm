@@ -1,12 +1,12 @@
 module Keys exposing (Action(..), Key, action, decoder)
 
+import Deck.FSRS exposing (Rating(..))
 import Json.Decode as Decode
 import List.Extra
 import Page exposing (Page)
 import Pages.Add as Add
 import Pages.Review as Review
 import Zoom
-import Deck.FSRS exposing (Rating(..))
 
 
 type alias Key =
