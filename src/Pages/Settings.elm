@@ -6,6 +6,7 @@ import Html exposing (Html, div, h3, label, option, select, text)
 import Html.Attributes as Attr exposing (class, for, id, selected, type_, value)
 import Html.Events exposing (onBlur, onInput)
 import Ops.Op exposing (Change, OpKind(..))
+import Sea.Settings as Settings exposing (Settings)
 import Theme exposing (Theme)
 import Typst.Field as Field exposing (Field)
 import Typst.Keymap as Keymap
@@ -13,26 +14,69 @@ import Typst.Port as Port
 
 
 type alias Model =
-    { retentionPercent : Int
-    , retentionInput : String
-    , dailyNewLimit : Int
-    , dailyNewLimitInput : String
-    , deferDays : Int
-    , deferDaysInput : String
+    { settings : Settings
+    , typing : Maybe ( Knob, String )
     , preambleDraft : String
     , theme : Theme
     , field : Field
     }
 
 
+type Knob
+    = Retention
+    | DailyNewLimit
+    | DeferDays
+
+
+type alias Spec =
+    { id : String
+    , label : String
+    , min : Int
+    , max : Int
+    , get : Settings -> Int
+    , set : Int -> Settings -> Settings
+    , op : Int -> OpKind
+    }
+
+
+spec : Knob -> Spec
+spec knob =
+    case knob of
+        Retention ->
+            { id = "settings-retention"
+            , label = "Desired retention (%)"
+            , min = 50
+            , max = 99
+            , get = .retentionPercent
+            , set = \n settings -> { settings | retentionPercent = n }
+            , op = SetRetention
+            }
+
+        DailyNewLimit ->
+            { id = "settings-daily-new-limit"
+            , label = "New cards per day"
+            , min = 0
+            , max = 500
+            , get = .dailyNewLimit
+            , set = \n settings -> { settings | dailyNewLimit = n }
+            , op = SetDailyNewLimit
+            }
+
+        DeferDays ->
+            { id = "settings-defer-days"
+            , label = "Defer by (days)"
+            , min = 1
+            , max = 60
+            , get = .deferDays
+            , set = \n settings -> { settings | deferDays = n }
+            , op = SetDeferDays
+            }
+
+
 default : Model
 default =
-    { retentionPercent = 90
-    , retentionInput = "90"
-    , dailyNewLimit = 20
-    , dailyNewLimitInput = "20"
-    , deferDays = 2
-    , deferDaysInput = "2"
+    { settings = Settings.default
+    , typing = Nothing
     , preambleDraft = ""
     , theme = Theme.System
     , field = Field.init preambleFieldId 128
@@ -47,17 +91,10 @@ preambleDraft model =
 open : Context -> Device -> Model -> ( Model, Cmd Msg )
 open context device model =
     let
-        settings =
-            context.settings
-
         newModel =
             { model
-                | retentionPercent = settings.retentionPercent
-                , retentionInput = String.fromInt settings.retentionPercent
-                , dailyNewLimit = settings.dailyNewLimit
-                , dailyNewLimitInput = String.fromInt settings.dailyNewLimit
-                , deferDays = settings.deferDays
-                , deferDaysInput = String.fromInt settings.deferDays
+                | settings = context.settings
+                , typing = Nothing
                 , preambleDraft = context.preamble
                 , theme = device.theme
             }
@@ -74,12 +111,8 @@ preambleFieldId =
 
 
 type Msg
-    = RetentionChanged String
-    | RetentionBlurred
-    | DailyNewLimitChanged String
-    | DailyNewLimitBlurred
-    | DeferDaysChanged String
-    | DeferDaysBlurred
+    = Typed Knob String
+    | Left Knob
     | ThemeChanged String
     | PreambleChanged String
     | FieldMsg Field.Msg
@@ -95,50 +128,37 @@ type OutMsg
 update : Msg -> Model -> ( Model, Cmd Msg, OutMsg )
 update msg model =
     case msg of
-        RetentionChanged raw ->
-            ( { model | retentionInput = raw }, Cmd.none, NoOutMsg )
+        Typed knob raw ->
+            ( { model | typing = Just ( knob, raw ) }, Cmd.none, NoOutMsg )
 
-        RetentionBlurred ->
+        Left knob ->
             let
-                percent =
-                    String.toInt model.retentionInput
-                        |> Maybe.map (clamp 50 99)
-                        |> Maybe.withDefault model.retentionPercent
+                { min, max, get, set, op } =
+                    spec knob
 
-                newModel =
-                    { model | retentionPercent = percent, retentionInput = String.fromInt percent }
-            in
-            ( newModel, Cmd.none, committed model.retentionPercent percent SetRetention )
+                was =
+                    get model.settings
 
-        DailyNewLimitChanged raw ->
-            ( { model | dailyNewLimitInput = raw }, Cmd.none, NoOutMsg )
-
-        DailyNewLimitBlurred ->
-            let
                 n =
-                    String.toInt model.dailyNewLimitInput
-                        |> Maybe.map (clamp 0 500)
-                        |> Maybe.withDefault model.dailyNewLimit
+                    case model.typing of
+                        Just ( typed, raw ) ->
+                            if typed == knob then
+                                String.toInt raw |> Maybe.map (clamp min max) |> Maybe.withDefault was
 
-                newModel =
-                    { model | dailyNewLimit = n, dailyNewLimitInput = String.fromInt n }
+                            else
+                                was
+
+                        Nothing ->
+                            was
             in
-            ( newModel, Cmd.none, committed model.dailyNewLimit n SetDailyNewLimit )
+            ( { model | settings = set n model.settings, typing = Nothing }
+            , Cmd.none
+            , if n == was then
+                NoOutMsg
 
-        DeferDaysChanged raw ->
-            ( { model | deferDaysInput = raw }, Cmd.none, NoOutMsg )
-
-        DeferDaysBlurred ->
-            let
-                n =
-                    String.toInt model.deferDaysInput
-                        |> Maybe.map (clamp 1 60)
-                        |> Maybe.withDefault model.deferDays
-
-                newModel =
-                    { model | deferDays = n, deferDaysInput = String.fromInt n }
-            in
-            ( newModel, Cmd.none, committed model.deferDays n SetDeferDays )
+              else
+                Record (always (op n))
+            )
 
         ThemeChanged raw ->
             let
@@ -172,15 +192,6 @@ update msg model =
             ( { model | field = Field.update fieldMsg model.field }, Cmd.none, NoOutMsg )
 
 
-committed : Int -> Int -> (Int -> OpKind) -> OutMsg
-committed was now setting =
-    if now == was then
-        NoOutMsg
-
-    else
-        Record (always (setting now))
-
-
 subscriptions : Model -> Sub Msg
 subscriptions model =
     Sub.map FieldMsg (Field.subscriptions model.field)
@@ -189,50 +200,7 @@ subscriptions model =
 view : Model -> Html Msg
 view model =
     div [ class "settings-sections" ]
-        [ settingsSection "Review"
-            [ div [ class "settings-field" ]
-                [ label [ for "settings-retention" ] [ text "Desired retention (%)" ]
-                , Html.input
-                    [ id "settings-retention"
-                    , class "auth-input"
-                    , type_ "number"
-                    , Attr.min "50"
-                    , Attr.max "99"
-                    , value model.retentionInput
-                    , onInput RetentionChanged
-                    , onBlur RetentionBlurred
-                    ]
-                    []
-                ]
-            , div [ class "settings-field" ]
-                [ label [ for "settings-daily-new-limit" ] [ text "New cards per day" ]
-                , Html.input
-                    [ id "settings-daily-new-limit"
-                    , class "auth-input"
-                    , type_ "number"
-                    , Attr.min "0"
-                    , Attr.max "500"
-                    , value model.dailyNewLimitInput
-                    , onInput DailyNewLimitChanged
-                    , onBlur DailyNewLimitBlurred
-                    ]
-                    []
-                ]
-            , div [ class "settings-field" ]
-                [ label [ for "settings-defer-days" ] [ text "Defer by (days)" ]
-                , Html.input
-                    [ id "settings-defer-days"
-                    , class "auth-input"
-                    , type_ "number"
-                    , Attr.min "1"
-                    , Attr.max "60"
-                    , value model.deferDaysInput
-                    , onInput DeferDaysChanged
-                    , onBlur DeferDaysBlurred
-                    ]
-                    []
-                ]
-            ]
+        [ settingsSection "Review" (List.map (knobField model) [ Retention, DailyNewLimit, DeferDays ])
         , settingsSection "Appearance"
             [ div [ class "settings-field" ]
                 [ label [ for "settings-theme" ] [ text "Theme" ]
@@ -259,6 +227,40 @@ view model =
                     ]
                 ]
             ]
+        ]
+
+
+knobField : Model -> Knob -> Html Msg
+knobField model knob =
+    let
+        knobSpec =
+            spec knob
+
+        shown =
+            case model.typing of
+                Just ( typed, raw ) ->
+                    if typed == knob then
+                        raw
+
+                    else
+                        String.fromInt (knobSpec.get model.settings)
+
+                Nothing ->
+                    String.fromInt (knobSpec.get model.settings)
+    in
+    div [ class "settings-field" ]
+        [ label [ for knobSpec.id ] [ text knobSpec.label ]
+        , Html.input
+            [ id knobSpec.id
+            , class "auth-input"
+            , type_ "number"
+            , Attr.min (String.fromInt knobSpec.min)
+            , Attr.max (String.fromInt knobSpec.max)
+            , value shown
+            , onInput (Typed knob)
+            , onBlur (Left knob)
+            ]
+            []
         ]
 
 

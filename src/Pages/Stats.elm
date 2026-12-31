@@ -60,17 +60,17 @@ update context msg model =
         opsLog =
             context.log
 
-        sea =
+        sea () =
             Sea.fromOpsLog (Settings.desiredRetention context.settings) opsLog
     in
     case msg of
         GotTimeForSummary now ->
             ( Loaded
-                { summary = Data.summarize context.settings.dailyNewLimit now opsLog sea
+                { summary = Data.summarize context.settings.dailyNewLimit now opsLog (sea ())
                 , historyDays = defaultHistoryDays
                 , history = Data.history now defaultHistoryDays opsLog
                 , forecastDays = defaultForecastDays
-                , forecast = Data.forecast defaultForecastDays now opsLog sea
+                , forecast = Data.forecast defaultForecastDays now opsLog (sea ())
                 }
             , Cmd.none
             )
@@ -92,7 +92,7 @@ update context msg model =
         GotTimeForForecast days now ->
             case model of
                 Loaded state ->
-                    ( Loaded { state | forecastDays = days, forecast = Data.forecast days now opsLog sea }, Cmd.none )
+                    ( Loaded { state | forecastDays = days, forecast = Data.forecast days now opsLog (sea ()) }, Cmd.none )
 
                 Loading ->
                     ( model, Cmd.none )
@@ -121,7 +121,7 @@ view model =
                     ]
                 , div [ class "history-heading-row" ]
                     [ h3 [ class "history-heading" ] [ text "Reviews" ]
-                    , viewDaysSelect state.historyDays
+                    , daysSelect "Last" HistoryDaysChanged state.historyDays
                     ]
                 , div [ class "history-card" ]
                     [ Charts.viewHistoryChart state.history
@@ -129,7 +129,7 @@ view model =
                     ]
                 , div [ class "history-heading-row" ]
                     [ h3 [ class "history-heading" ] [ text "Forecast" ]
-                    , viewForecastDaysSelect state.forecastDays
+                    , daysSelect "Next" ForecastDaysChanged state.forecastDays
                     ]
                 , div [ class "history-card" ]
                     [ Charts.viewForecastChart state.forecast ]
@@ -172,69 +172,25 @@ statTile val label =
         ]
 
 
-viewDaysSelect : Int -> Html Msg
-viewDaysSelect selectedDays =
+daysSelect : String -> (Int -> Msg) -> Int -> Html Msg
+daysSelect direction toMsg selectedDays =
     select
         [ class "link-select"
-        , onInput (String.toInt >> Maybe.withDefault selectedDays >> HistoryDaysChanged)
+        , onInput (String.toInt >> Maybe.withDefault selectedDays >> toMsg)
         ]
-        (List.map (daysOption selectedDays) [ 7, 30, 90, 365 ])
+        (List.map
+            (\days ->
+                option [ value (String.fromInt days), selected (days == selectedDays) ]
+                    [ text
+                        (direction
+                            ++ (if days == 365 then
+                                    " year"
 
-
-daysOption : Int -> Int -> Html Msg
-daysOption selectedDays days =
-    option [ value (String.fromInt days), selected (days == selectedDays) ]
-        [ text (daysLabel days) ]
-
-
-daysLabel : Int -> String
-daysLabel days =
-    case days of
-        7 ->
-            "Last 7 days"
-
-        30 ->
-            "Last 30 days"
-
-        90 ->
-            "Last 90 days"
-
-        365 ->
-            "Last year"
-
-        _ ->
-            String.fromInt days ++ " days"
-
-
-viewForecastDaysSelect : Int -> Html Msg
-viewForecastDaysSelect selectedDays =
-    select
-        [ class "link-select"
-        , onInput (String.toInt >> Maybe.withDefault selectedDays >> ForecastDaysChanged)
-        ]
-        (List.map (forecastDaysOption selectedDays) [ 7, 30, 90, 365 ])
-
-
-forecastDaysOption : Int -> Int -> Html Msg
-forecastDaysOption selectedDays days =
-    option [ value (String.fromInt days), selected (days == selectedDays) ]
-        [ text (forecastDaysLabel days) ]
-
-
-forecastDaysLabel : Int -> String
-forecastDaysLabel days =
-    case days of
-        7 ->
-            "Next 7 days"
-
-        30 ->
-            "Next 30 days"
-
-        90 ->
-            "Next 90 days"
-
-        365 ->
-            "Next year"
-
-        _ ->
-            "Next " ++ String.fromInt days ++ " days"
+                                else
+                                    " " ++ String.fromInt days ++ " days"
+                               )
+                        )
+                    ]
+            )
+            [ 7, 30, 90, 365 ]
+        )

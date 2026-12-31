@@ -77,20 +77,11 @@ newCardsToday now opsLog =
                 (\op acc ->
                     case op.opKind of
                         ReviewCard { id } ->
-                            Dict.update (UUID.toString id)
-                                (\existing ->
-                                    case existing of
-                                        Just t ->
-                                            if Time.posixToMillis op.timeStamp < Time.posixToMillis t then
-                                                Just op.timeStamp
-
-                                            else
-                                                Just t
-
-                                        Nothing ->
-                                            Just op.timeStamp
-                                )
+                            if Dict.member (UUID.toString id) acc then
                                 acc
+
+                            else
+                                Dict.insert (UUID.toString id) op.timeStamp acc
 
                         _ ->
                             acc
