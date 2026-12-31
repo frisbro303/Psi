@@ -1,0 +1,249 @@
+use std::collections::HashMap;
+use std::io::Read;
+use std::path::PathBuf;
+
+use chrono::{TimeZone, Utc};
+use rusqlite::{params, Connection};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
+
+const USAGE: &str = "usage:
+  psi add                      cards as a JSON list on stdin: [{\"front\", \"back\", \"source\": {\"path\", \"page\", \"quote\"}}]
+  psi list [--source PATH] [WORDS...]
+  psi delete ID...
+  psi import-tau FILE          tau's cards.jsonl, with its reviews";
+
+#[derive(Deserialize)]
+struct NewCard {
+    front: String,
+    back: String,
+    source: Option<NewSource>,
+}
+
+#[derive(Deserialize)]
+struct NewSource {
+    path: String,
+    page: i64,
+    #[serde(default)]
+    quote: String,
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let result = match args.first().map(String::as_str) {
+        Some("add") => add(),
+        Some("list") => list(&args[1..]),
+        Some("delete") => delete(&args[1..]),
+        Some("import-tau") => match args.get(1) {
+            Some(file) => import_tau(file),
+            None => Err(USAGE.into()),
+        },
+        _ => Err(USAGE.into()),
+    };
+    match result {
+        Ok(out) => println!("{out}"),
+        Err(err) => {
+            eprintln!("{err}");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn db_path() -> Result<PathBuf, String> {
+    let home = std::env::var("HOME").map_err(|e| e.to_string())?;
+    Ok(PathBuf::from(home).join("Library/Application Support/com.frisbro.psi/app.db"))
+}
+
+fn open() -> Result<Connection, String> {
+    let path = db_path()?;
+    if !path.exists() {
+        return Err(format!("{} isn't there yet: open Psi once first, so it can bring over Ripple's deck", path.display()));
+    }
+    Connection::open(path).map_err(|e| e.to_string())
+}
+
+fn iso(millis: i64) -> String {
+    Utc.timestamp_millis_opt(millis).single().unwrap_or_default().format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string()
+}
+
+fn now() -> i64 {
+    Utc::now().timestamp_millis()
+}
+
+fn insert(conn: &mut Connection, ops: &[(String, i64, Value)]) -> Result<usize, String> {
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    let mut inserted = 0;
+    {
+        let mut stmt = tx
+            .prepare("INSERT OR IGNORE INTO ops_log (id, created_at, entry, synced) VALUES (?1, ?2, ?3, 0)")
+            .map_err(|e| e.to_string())?;
+        for (id, millis, entry) in ops {
+            inserted += stmt.execute(params![id, iso(*millis), entry.to_string()]).map_err(|e| e.to_string())?;
+        }
+    }
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(inserted)
+}
+
+fn hash_of(path: &str) -> String {
+    std::fs::read(path).map(|bytes| format!("{:x}", Sha256::digest(bytes))).unwrap_or_default()
+}
+
+fn source_json(source: &NewSource, hashes: &mut HashMap<String, String>) -> Value {
+    let hash = hashes.entry(source.path.clone()).or_insert_with(|| hash_of(&source.path)).clone();
+    json!({ "path": source.path, "hash": hash, "page": source.page, "quote": source.quote })
+}
+
+fn create(id: &str, front: &str, back: &str, source: Option<Value>) -> Value {
+    let mut entry = json!({ "kind": "CreateCard", "id": id, "front": front, "back": back });
+    if let Some(source) = source {
+        entry["source"] = source;
+    }
+    entry
+}
+
+fn add() -> Result<String, String> {
+    let mut input = String::new();
+    std::io::stdin().read_to_string(&mut input).map_err(|e| e.to_string())?;
+    let cards: Vec<NewCard> = serde_json::from_str(&input).map_err(|e| e.to_string())?;
+    let mut hashes = HashMap::new();
+    let at = now();
+    let mut ids = Vec::new();
+    let ops: Vec<(String, i64, Value)> = cards
+        .iter()
+        .map(|card| {
+            let id = Uuid::new_v4().to_string();
+            let source = card.source.as_ref().map(|source| source_json(source, &mut hashes));
+            ids.push(id.clone());
+            (Uuid::new_v4().to_string(), at, create(&id, &card.front, &card.back, source))
+        })
+        .collect();
+    insert(&mut open()?, &ops)?;
+    Ok(json!(ids).to_string())
+}
+
+fn delete(ids: &[String]) -> Result<String, String> {
+    if ids.is_empty() {
+        return Err(USAGE.into());
+    }
+    let at = now();
+    let ops: Vec<(String, i64, Value)> =
+        ids.iter().map(|id| (Uuid::new_v4().to_string(), at, json!({ "kind": "DeleteCard", "id": id }))).collect();
+    let inserted = insert(&mut open()?, &ops)?;
+    Ok(json!({ "deleted": inserted }).to_string())
+}
+
+fn list(args: &[String]) -> Result<String, String> {
+    let mut source_filter = None;
+    let mut words = Vec::new();
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        if arg == "--source" {
+            source_filter = rest.next().cloned();
+        } else {
+            words.extend(arg.split_whitespace().map(str::to_lowercase));
+        }
+    }
+    let conn = open()?;
+    let mut stmt = conn.prepare("SELECT entry FROM ops_log ORDER BY created_at, id").map_err(|e| e.to_string())?;
+    let entries = stmt
+        .query_map([], |row| row.get::<_, String>(0))
+        .map_err(|e| e.to_string())?
+        .filter_map(Result::ok)
+        .filter_map(|entry| serde_json::from_str::<Value>(&entry).ok());
+    let mut order: Vec<String> = Vec::new();
+    let mut cards: HashMap<String, Value> = HashMap::new();
+    for entry in entries {
+        let id = entry["id"].as_str().unwrap_or_default().to_string();
+        match entry["kind"].as_str() {
+            Some("CreateCard") => {
+                if !cards.contains_key(&id) {
+                    order.push(id.clone());
+                }
+                cards.insert(id.clone(), json!({ "id": id, "front": entry["front"], "back": entry["back"], "source": entry["source"] }));
+            }
+            Some("EditCard") => {
+                if let Some(card) = cards.get_mut(&id) {
+                    card["front"] = entry["front"].clone();
+                    card["back"] = entry["back"].clone();
+                }
+            }
+            Some("DeleteCard") => {
+                cards.remove(&id);
+            }
+            _ => {}
+        }
+    }
+    let shown: Vec<&Value> = order
+        .iter()
+        .filter_map(|id| cards.get(id))
+        .filter(|card| source_filter.as_ref().map_or(true, |path| card["source"]["path"].as_str() == Some(path)))
+        .filter(|card| {
+            let text = format!("{} {}", card["front"].as_str().unwrap_or_default(), card["back"].as_str().unwrap_or_default()).to_lowercase();
+            words.iter().all(|word| text.contains(word.as_str()))
+        })
+        .collect();
+    Ok(json!(shown).to_string())
+}
+
+fn import_tau(file: &str) -> Result<String, String> {
+    let text = std::fs::read_to_string(file).map_err(|e| e.to_string())?;
+    let lines: Vec<Value> = text.lines().filter_map(|line| serde_json::from_str(line).ok()).collect();
+    let earliest = lines.iter().filter_map(|line| line["add"]["t"].as_i64()).min().unwrap_or_else(now);
+    let card_id = |tau_id: &str| Uuid::new_v5(&Uuid::NAMESPACE_URL, format!("tau-card:{tau_id}").as_bytes()).to_string();
+    let op_id = |key: String| Uuid::new_v5(&Uuid::NAMESPACE_URL, format!("tau-op:{key}").as_bytes()).to_string();
+
+    let mut live: HashMap<String, (i64, Value, Vec<(i64, i64)>)> = HashMap::new();
+    let mut order: Vec<String> = Vec::new();
+    for line in &lines {
+        if let Some(add) = line.get("add") {
+            let id = add["id"].as_str().unwrap_or_default().to_string();
+            let t = add["t"].as_i64().unwrap_or(earliest);
+            order.retain(|seen| *seen != id);
+            order.push(id.clone());
+            live.insert(id, (t, add.clone(), Vec::new()));
+        } else if let Some(delete) = line.get("delete") {
+            let id = delete["id"].as_str().unwrap_or_default();
+            live.remove(id);
+            order.retain(|seen| seen != id);
+        } else if let Some(review) = line.get("review") {
+            let id = review["id"].as_str().unwrap_or_default();
+            if let (Some(card), Some(t), Some(rating)) = (live.get_mut(id), review["t"].as_i64(), review["rating"].as_i64()) {
+                card.2.push((t, rating));
+            }
+        }
+    }
+
+    let mut hashes = HashMap::new();
+    let mut ops = Vec::new();
+    let mut reviews = 0;
+    for tau_id in &order {
+        let (t, add, card_reviews) = &live[tau_id];
+        let id = card_id(tau_id);
+        let source = add.get("source").filter(|source| source.is_object()).map(|source| {
+            source_json(
+                &NewSource {
+                    path: source["path"].as_str().unwrap_or_default().into(),
+                    page: source["page"].as_i64().unwrap_or_default(),
+                    quote: source["quote"].as_str().unwrap_or_default().into(),
+                },
+                &mut hashes,
+            )
+        });
+        ops.push((op_id(format!("{tau_id}:add:{t}")), *t, create(&id, add["front"].as_str().unwrap_or_default(), add["back"].as_str().unwrap_or_default(), source)));
+        for (review_t, rating) in card_reviews {
+            let rating = match rating {
+                1 => "Again",
+                2 => "Hard",
+                4 => "Easy",
+                _ => "Good",
+            };
+            ops.push((op_id(format!("{tau_id}:review:{review_t}")), *review_t, json!({ "kind": "ReviewCard", "id": id, "rating": rating })));
+            reviews += 1;
+        }
+    }
+    let inserted = insert(&mut open()?, &ops)?;
+    Ok(json!({ "cards": order.len(), "reviews": reviews, "inserted": inserted }).to_string())
+}

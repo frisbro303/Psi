@@ -1,4 +1,4 @@
-module Sync.LocalOps exposing (Model, Msg(..), SyncStatus(..), init, insertNewOp, requestSync, sessionCleared, sessionEstablished, subscriptions, update)
+module Sync.LocalOps exposing (Model, Msg(..), SyncStatus(..), init, insertNewOp, reload, requestSync, sessionCleared, sessionEstablished, subscriptions, update)
 
 import Http
 import Json.Decode as Decode
@@ -31,6 +31,11 @@ syncIntervalMs =
 init : ( Model, Cmd Msg )
 init =
     ( OpsLog.emptyOpsLog, Db.requestOps )
+
+
+reload : Cmd Msg
+reload =
+    Db.requestOps
 
 
 insertNewOp : Maybe Session -> Op -> Model -> ( Model, Cmd Msg )

@@ -27,6 +27,7 @@ import Sync.Session as Session exposing (Session, SessionUpdate(..))
 import Sync.SessionLifecycle as SessionLifecycle
 import Task
 import Theme
+import Typst.Port as Port
 import Time
 import Zoom
 
@@ -63,6 +64,7 @@ type Msg
     | ImportDataClicked
     | GotImportedJson String
     | ZoomApplied
+    | WindowFocused Bool
 
 
 main : Program () Model Msg
@@ -262,6 +264,15 @@ update msg model =
 
                     else
                         ( { model | device = zoomed }, Cmd.batch [ Device.save zoomed, Zoom.set zoomed.zoom ] )
+
+        WindowFocused focused ->
+            ( model
+            , if focused then
+                Cmd.map LocalOpsMsg LocalOps.reload
+
+              else
+                Cmd.none
+            )
 
         ZoomApplied ->
             toEditors Add.themeChanged Review.themeChanged model
@@ -560,5 +571,6 @@ subscriptions model =
         , Sub.map SettingsMsg (Settings.subscriptions model.settings)
         , Data.importLoaded GotImportedJson
         , Zoom.applied ZoomApplied
+        , Port.windowFocusChanged WindowFocused
         , Browser.Events.onKeyDown (Decode.map KeyPressed Keys.decoder)
         ]
