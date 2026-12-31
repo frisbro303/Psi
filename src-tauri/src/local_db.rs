@@ -5,6 +5,8 @@ fn get_connection(app: &tauri::AppHandle) -> Result<Connection, String> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let conn = Connection::open(dir.join("app.db")).map_err(|e| e.to_string())?;
+    conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(|e| e.to_string())?;
+    conn.pragma_update(None, "journal_mode", "WAL").map_err(|e| e.to_string())?;
     conn.execute(
         "CREATE TABLE IF NOT EXISTS ops_log (
             id TEXT PRIMARY KEY,
@@ -70,14 +72,6 @@ pub fn db_mark_synced(app: tauri::AppHandle, ids: Vec<String>) -> Result<(), Str
         }
     }
     tx.commit().map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-pub fn db_clear_ops(app: tauri::AppHandle) -> Result<(), String> {
-    let conn = get_connection(&app)?;
-    conn.execute("DELETE FROM ops_log", [])
-        .map_err(|e| e.to_string())?;
-    Ok(())
 }
 
 fn query_ops(conn: &Connection, where_clause: &str) -> Result<Vec<serde_json::Value>, String> {

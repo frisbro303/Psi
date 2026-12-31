@@ -1,4 +1,4 @@
-module Ops.Op exposing (Change, Op, OpId(..), OpKind(..), encoder, idString, listDecoder, newCardId, stamp)
+module Ops.Op exposing (Change, Op, OpId(..), OpKind(..), Stamp, encoder, idString, listDecoder, stamp)
 
 import Iso8601
 import Json.Decode as Decode
@@ -17,27 +17,23 @@ type alias Op =
     }
 
 
+type alias Stamp =
+    { now : Posix
+    , cardId : CardId
+    }
+
+
 type alias Change =
-    Posix -> OpKind
+    Stamp -> OpKind
 
 
-stamp : Posix -> Change -> Op
-stamp now change =
-    { id = newId now, timeStamp = now, opKind = change now }
-
-
-newId : Posix -> OpId
-newId now =
-    Random.step UUID.generator (Random.initialSeed (Time.posixToMillis now))
-        |> Tuple.first
-        |> OpId
-
-
-newCardId : Posix -> CardId
-newCardId now =
-    Random.step (Random.pair UUID.generator UUID.generator) (Random.initialSeed (Time.posixToMillis now))
-        |> Tuple.first
-        |> Tuple.second
+stamp : Random.Seed -> Posix -> Change -> ( Op, Random.Seed )
+stamp seed now change =
+    let
+        ( ( opId, cardId ), next ) =
+            Random.step (Random.pair UUID.generator UUID.generator) seed
+    in
+    ( { id = OpId opId, timeStamp = now, opKind = change { now = now, cardId = cardId } }, next )
 
 
 type OpId

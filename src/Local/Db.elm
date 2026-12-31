@@ -1,4 +1,4 @@
-port module Local.Db exposing (clearOps, insertLocalOp, insertLocalOps, insertSyncedOps, markSynced, opsLoaded, pendingOpsLoaded, requestOps, requestPendingOps)
+port module Local.Db exposing (failed, insertLocalOp, insertLocalOps, insertSyncedOps, markSynced, opsLoaded, pendingOpsLoaded, requestOps, requestPendingOps)
 
 import Json.Decode as Decode
 import Json.Encode as Encode
@@ -24,7 +24,7 @@ port requestPendingOpsPort : () -> Cmd msg
 port pendingOpsLoadedPort : (Decode.Value -> msg) -> Sub msg
 
 
-port clearOpsPort : () -> Cmd msg
+port storageFailedPort : (String -> msg) -> Sub msg
 
 
 insertLocalOp : Op -> Cmd msg
@@ -73,6 +73,6 @@ decodeOpsLog value =
         |> Result.map OpsLog.fromList
 
 
-clearOps : Cmd msg
-clearOps =
-    clearOpsPort ()
+failed : (String -> msg) -> Sub msg
+failed =
+    storageFailedPort

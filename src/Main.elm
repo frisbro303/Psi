@@ -12,6 +12,7 @@ import Html.Events exposing (onClick)
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Keys
+import Local.Db as Db
 import Local.Store as Store
 import Ops.Op as Op exposing (Change)
 import Ops.OpsLog as OpsLog
@@ -20,6 +21,7 @@ import Pages.Add as Add
 import Pages.Review as Review
 import Pages.Settings as Settings
 import Pages.Stats as Stats
+import Random
 import Sync.AccountSettings as AccountSettings
 import Sync.Auth as Auth
 import Sync.LocalOps as LocalOps
@@ -45,6 +47,8 @@ type alias Model =
     , settings : Settings.Model
     , page : Page
     , syncError : Maybe String
+    , storageError : Maybe String
+    , seed : Random.Seed
     }
 
 
@@ -65,20 +69,22 @@ type Msg
     | GotImportedJson String
     | ZoomApplied
     | WindowFocused Bool
+    | StorageFailed String
+    | StorageErrorDismissed
 
 
-main : Program () Model Msg
+main : Program Int Model Msg
 main =
     Browser.element
-        { init = \_ -> init
+        { init = init
         , view = view
         , update = update
         , subscriptions = subscriptions
         }
 
 
-init : ( Model, Cmd Msg )
-init =
+init : Int -> ( Model, Cmd Msg )
+init entropy =
     let
         ( localOpsModel, localOpsCmd ) =
             LocalOps.init
@@ -101,6 +107,8 @@ init =
       , settings = Settings.default
       , page = Page.Review
       , syncError = Nothing
+      , storageError = Nothing
+      , seed = Random.initialSeed entropy
       }
     , Cmd.batch
         [ Session.request
@@ -229,10 +237,13 @@ update msg model =
 
         Stamped change now ->
             let
+                ( op, seed ) =
+                    Op.stamp model.seed now change
+
                 ( localOpsModel, cmd ) =
-                    LocalOps.insertNewOp model.session (Op.stamp now change) model.localOps
+                    LocalOps.insertNewOp model.session op model.localOps
             in
-            logChanged localOpsModel (Cmd.map LocalOpsMsg cmd) ( model, Cmd.none )
+            logChanged localOpsModel (Cmd.map LocalOpsMsg cmd) ( { model | seed = seed }, Cmd.none )
 
         PageToggled page ->
             togglePage page model
@@ -264,6 +275,12 @@ update msg model =
 
                     else
                         ( { model | device = zoomed }, Cmd.batch [ Device.save zoomed, Zoom.set zoomed.zoom ] )
+
+        StorageFailed message ->
+            ( { model | storageError = Just message }, Cmd.none )
+
+        StorageErrorDismissed ->
+            ( { model | storageError = Nothing }, Cmd.none )
 
         WindowFocused focused ->
             ( model
@@ -497,6 +514,13 @@ view : Model -> Html Msg
 view model =
     div [ class "app" ]
         [ Frame.pageBar PageToggled model.page (accountStatus model)
+        , case model.storageError of
+            Just message ->
+                div [ class "storage-error", onClick StorageErrorDismissed ]
+                    [ text ("Couldn't save to disk: " ++ message ++ ". Recent changes may be lost when Psi closes.") ]
+
+            Nothing ->
+                text ""
         , div [ class "page-content" ] [ pageContent model ]
         , if model.page == Page.Settings then
             Frame.supportBar
@@ -572,5 +596,6 @@ subscriptions model =
         , Data.importLoaded GotImportedJson
         , Zoom.applied ZoomApplied
         , Port.windowFocusChanged WindowFocused
+        , Db.failed StorageFailed
         , Browser.Events.onKeyDown (Decode.map KeyPressed Keys.decoder)
         ]

@@ -61,7 +61,9 @@ fn open() -> Result<Connection, String> {
     if !path.exists() {
         return Err(format!("{} isn't there yet: open Psi once first, so it can bring over Ripple's deck", path.display()));
     }
-    Connection::open(path).map_err(|e| e.to_string())
+    let conn = Connection::open(path).map_err(|e| e.to_string())?;
+    conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(|e| e.to_string())?;
+    Ok(conn)
 }
 
 fn iso(millis: i64) -> String {

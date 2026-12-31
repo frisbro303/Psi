@@ -5,7 +5,7 @@ import Dict exposing (Dict)
 import Html exposing (Html, button, div, hr, p, text)
 import Html.Attributes exposing (class, id)
 import Html.Events exposing (onClick)
-import Ops.Op as Op exposing (Change, OpKind(..))
+import Ops.Op exposing (Change, OpKind(..))
 import Typst.Editor as Editor
 
 
@@ -127,7 +127,7 @@ update msg model =
                 in
                 ( fresh model.preamble model.knownImages
                 , Cmd.none
-                , Submitted (\now -> CreateCard { id = Op.newCardId now, front = front, back = back, source = Nothing })
+                , Submitted (\stamp -> CreateCard { id = stamp.cardId, front = front, back = back, source = Nothing })
                 )
 
         CancelClicked ->

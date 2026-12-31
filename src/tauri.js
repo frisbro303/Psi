@@ -54,6 +54,20 @@ function restoreOrEndSelection(el, saved) {
 }
 
 export function setupTauri(app) {
+  const stored = async (command, args) => {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await window.__TAURI__.core.invoke(command, args);
+      } catch (error) {
+        if (attempt >= 2) {
+          app.ports.storageFailedPort.send(String(error));
+          throw error;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 500 * (attempt + 1)));
+      }
+    }
+  };
+
   app.ports.compileTypstPort.subscribe(async ({ requestId, source: rawTypst, preamble, images }) => {
     const [status, output] = await window.__TAURI__.core.invoke("render_typst", {
       rawTypst,
@@ -105,38 +119,34 @@ export function setupTauri(app) {
   });
 
   app.ports.setPort.subscribe(async ({ key, value }) => {
-    await window.__TAURI__.core.invoke("store_set", { key, value });
+    await stored("store_set", { key, value });
   });
 
   app.ports.deletePort.subscribe(async (key) => {
-    await window.__TAURI__.core.invoke("store_delete", { key });
+    await stored("store_delete", { key });
   });
 
   app.ports.getPort.subscribe(async (key) => {
-    const value = await window.__TAURI__.core.invoke("store_get", { key });
+    const value = await stored("store_get", { key });
     app.ports.loadedPort.send({ key, value: value ?? null });
   });
 
   app.ports.insertOpsPort.subscribe(async ({ ops, synced }) => {
-    await window.__TAURI__.core.invoke("db_insert_ops", { ops, synced });
+    await stored("db_insert_ops", { ops, synced });
   });
 
   app.ports.markSyncedPort.subscribe(async (ids) => {
-    await window.__TAURI__.core.invoke("db_mark_synced", { ids });
+    await stored("db_mark_synced", { ids });
   });
 
   app.ports.requestOpsPort.subscribe(async () => {
-    const ops = await window.__TAURI__.core.invoke("db_get_ops");
+    const ops = await stored("db_get_ops");
     app.ports.opsLoadedPort.send(ops);
   });
 
   app.ports.requestPendingOpsPort.subscribe(async () => {
-    const ops = await window.__TAURI__.core.invoke("db_get_pending_ops");
+    const ops = await stored("db_get_pending_ops");
     app.ports.pendingOpsLoadedPort.send(ops);
-  });
-
-  app.ports.clearOpsPort.subscribe(async () => {
-    await window.__TAURI__.core.invoke("db_clear_ops");
   });
 
   app.ports.setZoomPort.subscribe(async (scale) => {

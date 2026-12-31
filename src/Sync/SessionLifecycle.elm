@@ -21,7 +21,7 @@ apply sessionUpdate model =
         SessionCleared ->
             let
                 ( localOpsModel, localOpsCmd ) =
-                    LocalOps.sessionCleared
+                    LocalOps.sessionCleared model.localOps
             in
             ( { model | session = Nothing, localOps = localOpsModel }
             , Cmd.batch [ Session.clear, localOpsCmd ]

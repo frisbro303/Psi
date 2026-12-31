@@ -75,9 +75,9 @@ requestSync session model =
             Cmd.none
 
 
-sessionCleared : ( Model, Cmd Msg )
-sessionCleared =
-    ( OpsLog.emptyOpsLog, Db.clearOps )
+sessionCleared : Model -> ( Model, Cmd Msg )
+sessionCleared model =
+    ( model, Cmd.none )
 
 
 type SyncStatus
