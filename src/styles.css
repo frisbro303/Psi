@@ -1240,10 +1240,16 @@ button:focus-visible .btn-hint {
   color: var(--muted);
 }
 
+.drafts-note-wrap {
+  position: relative;
+  width: 100%;
+  flex-shrink: 0;
+}
+
 .drafts-note {
   box-sizing: border-box;
   width: 100%;
-  min-height: 6rem;
+  height: 100%;
   padding: 0.6rem 0.7rem;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
@@ -1251,7 +1257,7 @@ button:focus-visible .btn-hint {
   color: var(--ink);
   font-family: inherit;
   font-size: 0.95rem;
-  resize: vertical;
+  resize: none;
   -webkit-user-select: text;
   user-select: text;
 }

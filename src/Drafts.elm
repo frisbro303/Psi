@@ -1,11 +1,13 @@
 module Drafts exposing (Model, Msg, OutMsg(..), init, pdfDropped, preambleChanged, split, subscriptions, themeChanged, update, view)
 
 import Ai
+import Browser.Events
 import Deck.Card as Card exposing (CardId)
 import Dict exposing (Dict)
 import Html exposing (Html, button, div, h3, hr, p, span, text, textarea)
-import Html.Attributes exposing (class, disabled, placeholder, value)
-import Html.Events exposing (onClick, onInput)
+import Html.Attributes exposing (class, disabled, placeholder, style, value)
+import Html.Events exposing (onClick, onInput, preventDefaultOn)
+import Json.Decode as Decode
 import Ops.Op exposing (Change, OpKind(..))
 import Set exposing (Set)
 import Typst.Editor as Editor
@@ -15,6 +17,8 @@ import UUID
 type alias Model =
     { status : Ai.ModelStatus
     , note : String
+    , noteHeight : Float
+    , noteDrag : Maybe { startY : Float, startHeight : Float }
     , job : Maybe Job
     , shown : List Proposal
     , waiting : List Pending
@@ -65,6 +69,8 @@ init : String -> Dict String String -> Model
 init preamble images =
     { status = Ai.Unknown
     , note = ""
+    , noteHeight = 96
+    , noteDrag = Nothing
     , job = Nothing
     , shown = []
     , waiting = []
@@ -80,6 +86,9 @@ init preamble images =
 type Msg
     = StatusChanged Ai.ModelStatus
     | NoteChanged String
+    | NoteHandlePressed Float
+    | NoteHandleDragged Float
+    | NoteHandleReleased
     | DraftClicked
     | Drafted (Result String (List Ai.Draft))
     | PageDrafted Ai.PageDrafted
@@ -132,6 +141,20 @@ update msg model =
 
         NoteChanged note ->
             ( { model | note = note }, Cmd.none, Records [] )
+
+        NoteHandlePressed clientY ->
+            ( { model | noteDrag = Just { startY = clientY, startHeight = model.noteHeight } }, Cmd.none, Records [] )
+
+        NoteHandleDragged clientY ->
+            case model.noteDrag of
+                Just drag ->
+                    ( { model | noteHeight = clamp 64 480 (drag.startHeight + (clientY - drag.startY)) }, Cmd.none, Records [] )
+
+                Nothing ->
+                    ( model, Cmd.none, Records [] )
+
+        NoteHandleReleased ->
+            ( { model | noteDrag = Nothing }, Cmd.none, Records [] )
 
         DraftClicked ->
             if model.job /= Nothing || String.trim model.note == "" then
@@ -437,6 +460,16 @@ subscriptions : Model -> Sub Msg
 subscriptions model =
     Sub.batch
         (Ai.modelChanged StatusChanged
+            :: (case model.noteDrag of
+                    Just _ ->
+                        Sub.batch
+                            [ Browser.Events.onMouseMove (Decode.map NoteHandleDragged (Decode.field "clientY" Decode.float))
+                            , Browser.Events.onMouseUp (Decode.succeed NoteHandleReleased)
+                            ]
+
+                    Nothing ->
+                        Sub.none
+               )
             :: Ai.drafted Drafted
             :: Ai.pageDrafted PageDrafted
             :: List.concatMap
@@ -454,13 +487,21 @@ view model =
     div [ class "review-card-area drafts" ]
         ([ h3 [ class "drafts-heading" ] [ text "Draft with AI" ]
          , statusView model.status
-         , textarea
-            [ class "drafts-note"
-            , placeholder "Paste a passage or write a rough note, or drop a PDF here."
-            , value model.note
-            , onInput NoteChanged
+         , div [ class "drafts-note-wrap", style "height" (String.fromFloat model.noteHeight ++ "px") ]
+            [ textarea
+                [ class "drafts-note"
+                , placeholder "Paste a passage or write a rough note, or drop a PDF here."
+                , value model.note
+                , onInput NoteChanged
+                ]
+                []
+            , div
+                [ class "note-editor-resize-handle"
+                , preventDefaultOn "mousedown"
+                    (Decode.map (\clientY -> ( NoteHandlePressed clientY, True )) (Decode.field "clientY" Decode.float))
+                ]
+                []
             ]
-            []
          , div [ class "review-actions" ]
             (button
                 [ class "button-primary"
