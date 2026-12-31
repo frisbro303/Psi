@@ -41,7 +41,8 @@
     ],
     "macOS": {
       "signingIdentity": "Developer ID Application: FELIX RISBRO HJERRILD GRANUM (U9379CAYS9)",
-      "bundleVersion": "0.1.0.9"
+      "bundleVersion": "0.1.0.9",
+      "minimumSystemVersion": "13.0"
     },
     "iOS": {
       "minimumSystemVersion": "15.0",
