@@ -3,6 +3,7 @@ module Main exposing (main)
 import Browser
 import Browser.Events
 import Context exposing (Context)
+import DeepLink
 import Device exposing (Device)
 import Frame
 import Html exposing (Html, button, div, h3, text)
@@ -70,6 +71,7 @@ type Msg
     | ZoomApplied
     | WindowFocused Bool
     | StorageFailed String
+    | DeepLinked DeepLink.Link
     | StorageErrorDismissed
 
 
@@ -275,6 +277,15 @@ update msg model =
 
                     else
                         ( { model | device = zoomed }, Cmd.batch [ Device.save zoomed, Zoom.set zoomed.zoom ] )
+
+        DeepLinked (DeepLink.SignedIn refreshToken) ->
+            ( { model | page = Page.Account }, Cmd.map AuthMsg (Auth.refresh refreshToken) )
+
+        DeepLinked (DeepLink.Failed message) ->
+            ( { model | page = Page.Account, auth = Auth.linkFailed message model.auth }, Cmd.none )
+
+        DeepLinked DeepLink.Unknown ->
+            ( model, Cmd.none )
 
         StorageFailed message ->
             ( { model | storageError = Just message }, Cmd.none )
@@ -597,5 +608,6 @@ subscriptions model =
         , Zoom.applied ZoomApplied
         , Port.windowFocusChanged WindowFocused
         , Db.failed StorageFailed
+        , DeepLink.opened DeepLinked
         , Browser.Events.onKeyDown (Decode.map KeyPressed Keys.decoder)
         ]

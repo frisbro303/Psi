@@ -158,6 +158,13 @@ export function setupTauri(app) {
     await stored("db_set_sync_cursor", { seq });
   });
 
+  const deliverLink = async () => {
+    const url = await window.__TAURI__.core.invoke("take_deep_link");
+    if (url) app.ports.deepLinkPort.send(url);
+  };
+  window.__TAURI__.event.listen("deep-link", deliverLink);
+  deliverLink();
+
   app.ports.setZoomPort.subscribe(async (scale) => {
     await window.__TAURI__.core.invoke("set_zoom", { scale });
     app.ports.zoomAppliedPort.send(null);

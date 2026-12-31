@@ -1,4 +1,4 @@
-module Sync.Auth exposing (Model, Msg, authRequest, errorMessage, init, refresh, update, view)
+module Sync.Auth exposing (Model, Msg, authRequest, errorMessage, init, linkFailed, refresh, update, view)
 
 import Html exposing (Html, button, div, form, input, p, text)
 import Html.Attributes exposing (class, placeholder, required, type_, value)
@@ -8,6 +8,7 @@ import Json.Decode as Decode
 import Json.Encode as Encode
 import Sync.Session as Session exposing (Session, SessionUpdate(..))
 import Sync.Supabase as Supabase
+import Url
 
 
 type Stage
@@ -50,8 +51,6 @@ type Msg
     | GotRefreshResponse (Result LoginError Session)
     | SignupClicked
     | GotSignupResponse (Result String ())
-    | VerifyClicked
-    | GotVerifyResponse (Result Http.Error Session)
     | ResendClicked
     | GotResendResponse (Result String ())
     | ForgotPasswordClicked
@@ -145,15 +144,6 @@ update msg model =
 
         GotSignupResponse (Err message) ->
             ( { model | error = Just message }, Cmd.none, NoSessionChange )
-
-        VerifyClicked ->
-            ( { model | error = Nothing }, verify model.email model.code, NoSessionChange )
-
-        GotVerifyResponse (Ok session) ->
-            ( { model | error = Nothing }, Cmd.none, SessionEstablished session )
-
-        GotVerifyResponse (Err _) ->
-            ( { model | error = Just "Invalid or expired code" }, Cmd.none, NoSessionChange )
 
         ResendClicked ->
             ( { model | error = Nothing }, resend model.email, NoSessionChange )
@@ -266,30 +256,24 @@ handleLoginResponse response =
             Err (OtherLoginError "Network error")
 
 
+redirect : String
+redirect =
+    Url.percentEncode "psi://auth"
+
+
+linkFailed : String -> Model -> Model
+linkFailed message model =
+    { model | error = Just message }
+
+
 signup : String -> String -> Cmd Msg
 signup email password =
     authRequest
         { method = "POST"
-        , path = "/signup"
+        , path = "/signup?redirect_to=" ++ redirect
         , accessToken = Nothing
         , body = Encode.object [ ( "email", Encode.string email ), ( "password", Encode.string password ) ]
         , expect = Http.expectStringResponse GotSignupResponse Supabase.unitResponse
-        }
-
-
-verify : String -> String -> Cmd Msg
-verify email code =
-    authRequest
-        { method = "POST"
-        , path = "/verify"
-        , accessToken = Nothing
-        , body =
-            Encode.object
-                [ ( "type", Encode.string "signup" )
-                , ( "email", Encode.string email )
-                , ( "token", Encode.string code )
-                ]
-        , expect = Http.expectJson GotVerifyResponse Session.decoder
         }
 
 
@@ -297,7 +281,7 @@ resend : String -> Cmd Msg
 resend email =
     authRequest
         { method = "POST"
-        , path = "/resend"
+        , path = "/resend?redirect_to=" ++ redirect
         , accessToken = Nothing
         , body = Encode.object [ ( "type", Encode.string "signup" ), ( "email", Encode.string email ) ]
         , expect = Http.expectStringResponse GotResendResponse Supabase.unitResponse
@@ -480,21 +464,9 @@ verifyForm : Model -> Html Msg
 verifyForm model =
     div [ class "auth-card" ]
         [ p [ class "auth-title" ] [ text "Confirm your email" ]
-        , p [ class "auth-hint" ] [ text ("Enter the code sent to " ++ model.email) ]
-        , form [ class "auth-form", onSubmit VerifyClicked ]
-            [ input
-                [ class "auth-input"
-                , type_ "text"
-                , placeholder "Verification code"
-                , value model.code
-                , onInput CodeChanged
-                , required True
-                ]
-                []
-            , errorMessage "auth-error" model.error
-            , button [ class "button-primary", type_ "submit" ] [ text "Verify" ]
-            ]
-        , button [ class "auth-switch", onClick ResendClicked ] [ text "Resend code" ]
+        , p [ class "auth-hint" ] [ text ("We sent a confirmation link to " ++ model.email ++ ". Open it on this computer and Psi logs you in.") ]
+        , errorMessage "auth-error" model.error
+        , button [ class "auth-switch", onClick ResendClicked ] [ text "Resend email" ]
         , button [ class "auth-switch", onClick BackToLoginClicked ] [ text "Back to log in" ]
         ]
 
