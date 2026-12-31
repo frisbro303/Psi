@@ -1,6 +1,7 @@
 mod deep_link;
 mod local_db;
 mod local_store;
+mod menu;
 mod typst_highlight;
 mod typst_renderer;
 mod zoom;
@@ -18,6 +19,8 @@ use zoom::set_zoom;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .menu(menu::build)
+        .on_menu_event(menu::handle)
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
