@@ -12,6 +12,7 @@ use uuid::Uuid;
 const USAGE: &str = "usage:
   psi add                      cards as a JSON list on stdin: [{\"front\", \"back\", \"source\": {\"path\", \"page\", \"quote\"}}]
   psi list [--source PATH] [WORDS...]
+  psi edit                     edits as a JSON list on stdin: [{\"id\", \"front\", \"back\"}]
   psi delete ID...
   psi import-tau FILE          tau's cards.jsonl, with its reviews";
 
@@ -20,6 +21,13 @@ struct NewCard {
     front: String,
     back: String,
     source: Option<NewSource>,
+}
+
+#[derive(Deserialize)]
+struct Edit {
+    id: String,
+    front: String,
+    back: String,
 }
 
 #[derive(Deserialize)]
@@ -35,6 +43,7 @@ fn main() {
     let result = match args.first().map(String::as_str) {
         Some("add") => add(),
         Some("list") => list(&args[1..]),
+        Some("edit") => edit(),
         Some("delete") => delete(&args[1..]),
         Some("import-tau") => match args.get(1) {
             Some(file) => import_tau(file),
@@ -152,6 +161,27 @@ fn add() -> Result<String, String> {
         .collect();
     insert(&mut open()?, &ops)?;
     Ok(json!(ids).to_string())
+}
+
+fn edit() -> Result<String, String> {
+    let mut input = String::new();
+    std::io::stdin()
+        .read_to_string(&mut input)
+        .map_err(|e| e.to_string())?;
+    let edits: Vec<Edit> = serde_json::from_str(&input).map_err(|e| e.to_string())?;
+    let at = now();
+    let ops: Vec<(String, i64, Value)> = edits
+        .iter()
+        .map(|edit| {
+            (
+                Uuid::new_v4().to_string(),
+                at,
+                json!({ "kind": "EditCard", "id": edit.id, "front": edit.front, "back": edit.back }),
+            )
+        })
+        .collect();
+    let inserted = insert(&mut open()?, &ops)?;
+    Ok(json!({ "edited": inserted }).to_string())
 }
 
 fn delete(ids: &[String]) -> Result<String, String> {
