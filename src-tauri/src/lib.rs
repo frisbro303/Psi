@@ -1,5 +1,6 @@
 mod local_db;
 mod local_store;
+mod migrate;
 mod typst_highlight;
 mod typst_renderer;
 
@@ -11,6 +12,12 @@ use typst_renderer::render_typst;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .setup(|app| {
+            if let Err(err) = migrate::from_ripple(app) {
+                eprintln!("copying Ripple's data failed: {err}");
+            }
+            Ok(())
+        })
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_store::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
