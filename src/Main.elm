@@ -20,7 +20,6 @@ import Local.Store as Store
 import Ops.Op as Op exposing (Change)
 import Ops.OpsLog as OpsLog
 import Page exposing (Page)
-import Pages.Add as Add
 import Pages.Review as Review
 import Pages.Settings as Settings
 import Pages.Stats as Stats
@@ -44,7 +43,6 @@ type alias Model =
     , localOps : LocalOps.Model
     , device : Device
     , context : Context
-    , add : Add.Model
     , drafts : Drafts.Model
     , review : Review.Model
     , stats : Stats.Model
@@ -61,7 +59,6 @@ type Msg
     | AccountSettingsMsg AccountSettings.Msg
     | StoreLoaded String Decode.Value
     | LocalOpsMsg LocalOps.Msg
-    | AddMsg Add.Msg
     | DraftsMsg Drafts.Msg
     | PdfDropped String
     | ReviewMsg Review.Msg
@@ -108,7 +105,6 @@ init entropy =
       , localOps = localOpsModel
       , device = Device.default
       , context = context
-      , add = Add.init context
       , drafts = Drafts.init context.preamble context.images
       , review = Review.init
       , stats = statsModel
@@ -142,22 +138,19 @@ refresh model =
         ( refreshed, Cmd.none )
 
     else
-        toEditors (Add.preambleChanged context.preamble) (Review.preambleChanged context.preamble) (Drafts.preambleChanged context.preamble) refreshed
+        toEditors (Review.preambleChanged context.preamble) (Drafts.preambleChanged context.preamble) refreshed
 
 
-toEditors : Add.Msg -> Review.Msg -> Drafts.Msg -> Model -> ( Model, Cmd Msg )
-toEditors addMsg reviewMsg draftsMsg model =
+toEditors : Review.Msg -> Drafts.Msg -> Model -> ( Model, Cmd Msg )
+toEditors reviewMsg draftsMsg model =
     let
-        ( afterAdd, addCmd ) =
-            updateAdd addMsg model
-
         ( afterReview, reviewCmd ) =
-            updateReview reviewMsg afterAdd
+            updateReview reviewMsg model
 
         ( afterDrafts, draftsCmd ) =
             updateDrafts draftsMsg afterReview
     in
-    ( afterDrafts, Cmd.batch [ addCmd, reviewCmd, draftsCmd ] )
+    ( afterDrafts, Cmd.batch [ reviewCmd, draftsCmd ] )
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -208,9 +201,6 @@ update msg model =
                     LocalOps.update model.session localOpsMsg model.localOps
             in
             logChanged localOpsModel (Cmd.map LocalOpsMsg cmd) (withSyncStatus syncStatus model)
-
-        AddMsg addMsg ->
-            updateAdd addMsg model
 
         DraftsMsg draftsMsg ->
             updateDrafts draftsMsg model
@@ -281,9 +271,6 @@ update msg model =
                 Keys.ToReview reviewMsg ->
                     updateReview reviewMsg model
 
-                Keys.ToAdd addMsg ->
-                    updateAdd addMsg model
-
                 Keys.Zoomed change ->
                     let
                         device =
@@ -323,7 +310,7 @@ update msg model =
             )
 
         Rerender ->
-            toEditors Add.themeChanged Review.themeChanged Drafts.themeChanged model
+            toEditors Review.themeChanged Drafts.themeChanged model
 
         ExportDataClicked ->
             ( model, Data.exportData (Encode.list Op.encoder (OpsLog.toList (LocalOps.log model.localOps))) )
@@ -409,29 +396,6 @@ withSyncStatus status model =
             ( { model | syncError = Nothing }, Cmd.none )
 
 
-updateAdd : Add.Msg -> Model -> ( Model, Cmd Msg )
-updateAdd addMsg model =
-    let
-        ( addModel, addCmd, outMsg ) =
-            Add.update addMsg model.add
-
-        ( updated, outCmd ) =
-            case outMsg of
-                Add.NoOutMsg ->
-                    ( model, Cmd.none )
-
-                Add.Record change ->
-                    ( model, record change )
-
-                Add.Submitted change ->
-                    ( { model | page = Page.Review }, record change )
-
-                Add.Canceled ->
-                    ( { model | page = Page.Review }, pickIfIdle model.review )
-    in
-    ( { updated | add = addModel }, Cmd.batch [ Cmd.map AddMsg addCmd, outCmd ] )
-
-
 updateDrafts : Drafts.Msg -> Model -> ( Model, Cmd Msg )
 updateDrafts draftsMsg model =
     let
@@ -493,13 +457,6 @@ togglePage page model =
 leave : Page -> Model -> ( Model, Cmd Msg )
 leave page model =
     case page of
-        Page.Add ->
-            if model.page == Page.Review then
-                ( { model | add = Add.init model.context }, Cmd.none )
-
-            else
-                ( model, Cmd.none )
-
         Page.Settings ->
             let
                 draft =
@@ -602,10 +559,7 @@ pageContent model =
             Html.map ReviewMsg (Review.view model.context.settings.deferDays (model.session /= Nothing) model.review)
 
         Page.Add ->
-            div [ class "add-page" ]
-                [ Html.map AddMsg (Add.view model.add)
-                , Html.map DraftsMsg (Drafts.view model.drafts)
-                ]
+            Html.map DraftsMsg (Drafts.view model.drafts)
 
         Page.Stats ->
             div [ class "stats-card" ] [ Html.map StatsMsg (Stats.view model.stats) ]
@@ -640,7 +594,6 @@ subscriptions model =
     Sub.batch
         [ Store.loaded StoreLoaded
         , Sub.map LocalOpsMsg (LocalOps.subscriptions model.session)
-        , Sub.map AddMsg (Add.subscriptions model.add)
         , Sub.map DraftsMsg (Drafts.subscriptions model.drafts)
         , Ai.pdfDropped PdfDropped
         , Sub.map ReviewMsg (Review.subscriptions model.review)

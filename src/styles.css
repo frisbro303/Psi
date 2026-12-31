@@ -1229,7 +1229,6 @@ button:focus-visible .btn-hint {
 }
 
 .drafts {
-  margin-top: 3rem;
   padding-bottom: 3rem;
   align-items: stretch;
 }
@@ -1253,6 +1252,8 @@ button:focus-visible .btn-hint {
   font-family: inherit;
   font-size: 0.95rem;
   resize: vertical;
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 .drafts-note:focus {

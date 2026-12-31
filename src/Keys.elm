@@ -4,7 +4,6 @@ import Deck.FSRS exposing (Rating(..))
 import Json.Decode as Decode
 import List.Extra
 import Page exposing (Page)
-import Pages.Add as Add
 import Pages.Review as Review
 import Zoom
 
@@ -20,7 +19,6 @@ type Action
     = NoAction
     | Toggle Page
     | ToReview Review.Msg
-    | ToAdd Add.Msg
     | Zoomed (Float -> Float)
 
 
@@ -65,24 +63,8 @@ action page revealed event =
     else if page == Page.Review then
         reviewKey revealed event.key
 
-    else if page == Page.Add then
-        addKey event.key
-
     else
         NoAction
-
-
-addKey : String -> Action
-addKey key =
-    case key of
-        "i" ->
-            ToAdd Add.editFront
-
-        "o" ->
-            ToAdd Add.editBack
-
-        _ ->
-            NoAction
 
 
 reviewKey : Bool -> String -> Action

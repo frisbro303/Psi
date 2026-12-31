@@ -58,7 +58,7 @@ type alias Proposal =
 
 shownAtOnce : Int
 shownAtOnce =
-    5
+    1
 
 
 init : String -> Dict String String -> Model
@@ -88,8 +88,6 @@ type Msg
     | RetryDownloadClicked
     | AcceptClicked Int
     | DiscardClicked Int
-    | AcceptAllClicked
-    | DiscardAllClicked
     | FrontMsg Int Editor.Msg
     | BackMsg Int Editor.Msg
     | ThemeChanged
@@ -244,23 +242,6 @@ update msg model =
 
         DiscardClicked key ->
             resolve False key model
-
-        AcceptAllClicked ->
-            let
-                accepted =
-                    List.map (\proposal -> pending proposal) model.shown ++ model.waiting
-
-                ( afterSplits, deletions ) =
-                    settleSplits (List.filterMap .origin accepted) [] { model | shown = [], waiting = [] }
-            in
-            ( afterSplits, Cmd.none, Records (List.map create accepted ++ deletions) )
-
-        DiscardAllClicked ->
-            let
-                ( afterSplits, deletions ) =
-                    settleSplits [] [] { model | shown = [], waiting = [] }
-            in
-            ( afterSplits, Cmd.none, Records deletions )
 
         FrontMsg key editorMsg ->
             onEditor key editorMsg .front (\proposal editor -> { proposal | front = editor }) FrontMsg model
@@ -574,9 +555,15 @@ proposalsView model =
 
     else
         div [ class "drafts-summary" ]
-            [ span [] [ text (String.fromInt count ++ " proposed") ]
-            , button [ class "button-ghost", onClick AcceptAllClicked ] [ text "Add all" ]
-            , button [ class "button-ghost", onClick DiscardAllClicked ] [ text "Discard all" ]
+            [ span []
+                [ text
+                    (if count == 1 then
+                        "1 card to go"
+
+                     else
+                        String.fromInt count ++ " cards to go"
+                    )
+                ]
             ]
             :: List.map proposalView model.shown
 

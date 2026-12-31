@@ -1,4 +1,4 @@
-module Typst.Editor exposing (Model, Msg, OutMsg(..), currentSource, init, initWithSource, isBlank, preambleChanged, recompile, requestFocus, subscriptions, update, view)
+module Typst.Editor exposing (Model, Msg, OutMsg(..), currentSource, initWithSource, preambleChanged, recompile, requestFocus, subscriptions, update, view)
 
 import Browser.Events
 import Dict exposing (Dict)
