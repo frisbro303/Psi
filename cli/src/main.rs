@@ -58,11 +58,17 @@ fn db_path() -> Result<PathBuf, String> {
 
 fn open() -> Result<Connection, String> {
     let path = db_path()?;
-    if !path.exists() {
-        return Err(format!("{} isn't there yet: open Psi once first, so it can bring over Ripple's deck", path.display()));
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
     let conn = Connection::open(path).map_err(|e| e.to_string())?;
     conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(|e| e.to_string())?;
+    conn.pragma_update(None, "journal_mode", "WAL").map_err(|e| e.to_string())?;
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS ops_log (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, entry TEXT NOT NULL, synced INTEGER NOT NULL DEFAULT 0)",
+        [],
+    )
+    .map_err(|e| e.to_string())?;
     Ok(conn)
 }
 
