@@ -12,9 +12,9 @@ so your time stays focused on what matters: learning.
 
 Download the latest macOS build from the [releases page](https://github.com/frisbro303/psi/releases/latest).
 
-Linux and Windows builds aren't set up yet, sorry — the app itself is cross-platform (it's Tauri), so building from source below should work fine in the meantime.
+Linux and Windows builds aren't set up yet, sorry. The app itself is cross-platform (it's Tauri), so building from source below should work fine in the meantime.
 
-If you give Psi a try, please [open an issue](https://github.com/frisbro303/psi/issues) for bugs or ideas, and pull requests are very welcome — including for Linux/Windows release builds.
+If you give Psi a try, please [open an issue](https://github.com/frisbro303/psi/issues) for bugs or ideas, and pull requests are very welcome, including for Linux/Windows release builds.
 
 ### Building from source
 
@@ -35,21 +35,21 @@ npm run review
 
 ## User Guide
 
-Psi has no deck browser and no separate edit mode — you review and edit in the same place. Cards are written in [Typst](https://typst.app), so you get real typesetting and math instead of plain text.
+Psi has no deck browser and no separate edit mode: you review and edit in the same place. Cards are written in [Typst](https://typst.app), so you get real typesetting and math instead of plain text.
 
 ### Reviewing
 
-- **Space** — reveal the answer, then rate it Good
-- **Enter** — reveal the answer (without rating)
-- **1 / 2 / 3 / 4** — rate Again / Hard / Good / Easy, once revealed
-- **i** / **o** — edit the front / back of the current card (o only once revealed)
+- **Space**: reveal the answer, then rate it Good
+- **Enter**: reveal the answer (without rating)
+- **1 / 2 / 3 / 4**: rate Again / Hard / Good / Easy, once revealed
+- **i** / **o**: edit the front / back of the current card (o only once revealed)
 - The **⋯** menu on a card lets you push it back to learning, defer it, or delete it
 
 ### Adding cards
 
 Press **⌘1** (or click **+**) to add a card. Type Typst source for the front, press **Shift+Enter** to jump to the back, **Shift+Enter** again to submit. Both fields render a live preview as you type.
 
-Paste or drag-and-drop an image into either field, or right-click a field to pick a file — it's embedded with the card.
+Paste or drag-and-drop an image into either field, or right-click a field to pick a file; it's embedded with the card.
 
 ### Typst basics
 
@@ -70,11 +70,11 @@ Card text compiles to an image on every keystroke. A couple of things worth know
 
 ### Settings
 
-- **Desired retention** — target recall probability the FSRS scheduler aims for; higher means more frequent reviews
-- **New cards per day** — cap on how many new (not-yet-reviewed) cards get introduced daily
-- **Defer by** — how many days the card menu's "Defer" action pushes a card out
-- **Theme** — System / Light / Dark
-- **Preamble** — shared Typst setup applied to every card
+- **Desired retention**: target recall probability the FSRS scheduler aims for; higher means more frequent reviews
+- **New cards per day**: cap on how many new (not-yet-reviewed) cards get introduced daily
+- **Defer by**: how many days the card menu's "Defer" action pushes a card out
+- **Theme**: System / Light / Dark
+- **Preamble**: shared Typst setup applied to every card
 
 ### Syncing
 
@@ -82,7 +82,7 @@ Psi works fully offline with no account. Signing in (Account page) syncs your ca
 
 ### Backup
 
-Settings → Data → **Export data** / **Import data** — a full JSON dump of your card history, importable on any device, with or without an account.
+Settings → Data → **Export data** / **Import data**: a full JSON dump of your card history, importable on any device, with or without an account.
 
 ## License
 Psi is licensed under the GPL-3.0 license. See [LICENSE](LICENSE) for details.
