@@ -6,25 +6,21 @@ import Json.Decode as Decode
 import Json.Encode as Encode
 import Ops.Op as Op
 import Ops.OpsLog as OpsLog exposing (OpsLog)
-import Sync.Config exposing (anonKey, supabaseUrl)
 import Sync.Session exposing (Session)
+import Sync.Supabase as Supabase
 import Time
 import Url
 
 
 opsLogRequest : Session -> { method : String, path : String, extraHeaders : List Http.Header, body : Http.Body, expect : Http.Expect msg } -> Cmd msg
 opsLogRequest session { method, path, extraHeaders, body, expect } =
-    Http.request
+    Supabase.request
         { method = method
-        , headers =
-            Http.header "apikey" anonKey
-                :: Http.header "Authorization" ("Bearer " ++ session.accessToken)
-                :: extraHeaders
-        , url = supabaseUrl ++ "/rest/v1/ops_log" ++ path
+        , path = "/rest/v1/ops_log" ++ path
+        , accessToken = Just session.accessToken
+        , headers = extraHeaders
         , body = body
         , expect = expect
-        , timeout = Nothing
-        , tracker = Nothing
         }
 
 

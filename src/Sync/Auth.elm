@@ -1,4 +1,4 @@
-module Sync.Auth exposing (Model, Msg, authRequest, errorMessage, handleUnitResponse, init, refresh, update, view)
+module Sync.Auth exposing (Model, Msg, authRequest, errorMessage, init, refresh, update, view)
 
 import Html exposing (Html, button, div, form, input, p, text)
 import Html.Attributes exposing (class, placeholder, required, type_, value)
@@ -6,8 +6,8 @@ import Html.Events exposing (onClick, onInput, onSubmit)
 import Http
 import Json.Decode as Decode
 import Json.Encode as Encode
-import Sync.Config exposing (anonKey, supabaseUrl)
 import Sync.Session as Session exposing (Session, SessionUpdate(..))
+import Sync.Supabase as Supabase
 
 
 type Stage
@@ -191,19 +191,13 @@ update msg model =
 
 authRequest : { method : String, path : String, accessToken : Maybe String, body : Encode.Value, expect : Http.Expect msg } -> Cmd msg
 authRequest { method, path, accessToken, body, expect } =
-    Http.request
+    Supabase.request
         { method = method
-        , headers =
-            Http.header "apikey" anonKey
-                :: (accessToken
-                        |> Maybe.map (\token -> [ Http.header "Authorization" ("Bearer " ++ token) ])
-                        |> Maybe.withDefault []
-                   )
-        , url = supabaseUrl ++ "/auth/v1" ++ path
+        , path = "/auth/v1" ++ path
+        , accessToken = accessToken
+        , headers = []
         , body = Http.jsonBody body
         , expect = expect
-        , timeout = Nothing
-        , tracker = Nothing
         }
 
 
@@ -272,57 +266,6 @@ handleLoginResponse response =
             Err (OtherLoginError "Network error")
 
 
-type alias ApiErrorBody =
-    { errorCode : Maybe String
-    , message : Maybe String
-    }
-
-
-apiErrorDecoder : Decode.Decoder ApiErrorBody
-apiErrorDecoder =
-    Decode.map2 ApiErrorBody
-        (Decode.maybe (Decode.field "error_code" Decode.string))
-        (Decode.maybe (Decode.field "msg" Decode.string))
-
-
-handleUnitResponse : Http.Response String -> Result String ()
-handleUnitResponse response =
-    case response of
-        Http.BadStatus_ metadata body ->
-            case Decode.decodeString apiErrorDecoder body of
-                Ok { errorCode, message } ->
-                    Err
-                        (message
-                            |> orElse errorCode
-                            |> Maybe.withDefault ("Request failed (" ++ String.fromInt metadata.statusCode ++ ")")
-                        )
-
-                Err _ ->
-                    Err ("Request failed (" ++ String.fromInt metadata.statusCode ++ ")")
-
-        Http.GoodStatus_ _ _ ->
-            Ok ()
-
-        Http.BadUrl_ _ ->
-            Err "Bad URL"
-
-        Http.Timeout_ ->
-            Err "Request timed out"
-
-        Http.NetworkError_ ->
-            Err "Network error"
-
-
-orElse : Maybe a -> Maybe a -> Maybe a
-orElse fallback maybeValue =
-    case maybeValue of
-        Just value ->
-            Just value
-
-        Nothing ->
-            fallback
-
-
 signup : String -> String -> Cmd Msg
 signup email password =
     authRequest
@@ -330,7 +273,7 @@ signup email password =
         , path = "/signup"
         , accessToken = Nothing
         , body = Encode.object [ ( "email", Encode.string email ), ( "password", Encode.string password ) ]
-        , expect = Http.expectStringResponse GotSignupResponse handleUnitResponse
+        , expect = Http.expectStringResponse GotSignupResponse Supabase.unitResponse
         }
 
 
@@ -357,7 +300,7 @@ resend email =
         , path = "/resend"
         , accessToken = Nothing
         , body = Encode.object [ ( "type", Encode.string "signup" ), ( "email", Encode.string email ) ]
-        , expect = Http.expectStringResponse GotResendResponse handleUnitResponse
+        , expect = Http.expectStringResponse GotResendResponse Supabase.unitResponse
         }
 
 
@@ -368,7 +311,7 @@ recover email =
         , path = "/recover"
         , accessToken = Nothing
         , body = Encode.object [ ( "email", Encode.string email ) ]
-        , expect = Http.expectStringResponse GotRecoverResponse handleUnitResponse
+        , expect = Http.expectStringResponse GotRecoverResponse Supabase.unitResponse
         }
 
 

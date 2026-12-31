@@ -1,4 +1,4 @@
-module Sea.Settings exposing (Settings, default, desiredRetention, fromOpsLog, latestPreamble)
+module Sea.Settings exposing (Settings, default, desiredRetention, fromOpsLog)
 
 import Ops.Op exposing (OpKind(..))
 import Ops.OpsLog as OpsLog exposing (OpsLog)
@@ -44,17 +44,3 @@ fromOpsLog before opsLog =
         before
         opsLog
 
-
-latestPreamble : OpsLog -> Maybe String
-latestPreamble opsLog =
-    OpsLog.foldl
-        (\op latest ->
-            case op.opKind of
-                SetPreamble preamble ->
-                    Just preamble
-
-                _ ->
-                    latest
-        )
-        Nothing
-        opsLog

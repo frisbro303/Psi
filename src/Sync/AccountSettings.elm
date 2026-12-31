@@ -5,8 +5,9 @@ import Html.Attributes exposing (class, placeholder, required, type_, value)
 import Html.Events exposing (onClick, onInput, onSubmit)
 import Http
 import Json.Encode as Encode
-import Sync.Auth exposing (authRequest, errorMessage, handleUnitResponse)
+import Sync.Auth exposing (authRequest, errorMessage)
 import Sync.Session exposing (Session, SessionUpdate(..))
+import Sync.Supabase as Supabase
 
 
 type alias Model =
@@ -99,7 +100,7 @@ updatePassword accessToken newPassword =
         , path = "/user"
         , accessToken = Just accessToken
         , body = Encode.object [ ( "password", Encode.string newPassword ) ]
-        , expect = Http.expectStringResponse GotUpdatePasswordResponse handleUnitResponse
+        , expect = Http.expectStringResponse GotUpdatePasswordResponse Supabase.unitResponse
         }
 
 
@@ -110,7 +111,7 @@ updateEmail accessToken newEmail =
         , path = "/user"
         , accessToken = Just accessToken
         , body = Encode.object [ ( "email", Encode.string newEmail ) ]
-        , expect = Http.expectStringResponse GotUpdateEmailResponse handleUnitResponse
+        , expect = Http.expectStringResponse GotUpdateEmailResponse Supabase.unitResponse
         }
 
 

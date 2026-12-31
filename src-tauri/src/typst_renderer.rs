@@ -174,6 +174,42 @@ pub fn render_as_svg(text: &str, options: RenderOptions) -> Result<String, Strin
     Ok(typst_svg::svg(&page, &typst_svg::SvgOptions::default()))
 }
 
+#[tauri::command]
+pub fn render_typst(
+    raw_typst: &str,
+    ink: &str,
+    preamble: &str,
+    images: Vec<(String, String)>,
+    width_pt: f64,
+    text_size_pt: f64,
+) -> (u32, String) {
+    use base64::Engine;
+
+    let attachments: Vec<(String, Vec<u8>)> = images
+        .into_iter()
+        .filter_map(|(name, data)| {
+            base64::engine::general_purpose::STANDARD
+                .decode(data)
+                .ok()
+                .map(|bytes| (name, bytes))
+        })
+        .collect();
+
+    match render_as_svg(
+        raw_typst,
+        RenderOptions {
+            ink,
+            preamble,
+            attachments: &attachments,
+            width_pt,
+            text_size_pt,
+        },
+    ) {
+        Ok(svg) => (0, svg),
+        Err(err) => (1, err),
+    }
+}
+
 /// Typst sizes lines by the text's `top-edge` metric, not by actual ink, so
 /// tall inline math (e.g. `limits(=)^"a.e."`) on the first line can reach
 /// above the page and get clipped by the SVG viewBox. If any ink sits above

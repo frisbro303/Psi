@@ -3,7 +3,7 @@ module Main exposing (main)
 import Browser
 import Browser.Events
 import Context exposing (Context)
-import Data
+import Local.Data as Data
 import Device exposing (Device)
 import Frame
 import Html exposing (Html, button, div, h3, text)

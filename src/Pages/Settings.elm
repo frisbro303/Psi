@@ -1,15 +1,13 @@
 module Pages.Settings exposing (Model, Msg, OutMsg(..), default, open, preambleDraft, subscriptions, update, view)
 
-import Browser.Events
 import Context exposing (Context)
 import Device exposing (Device)
-import Html exposing (Html, div, h3, label, option, select, text, textarea)
-import Html.Attributes as Attr exposing (attribute, class, for, id, placeholder, selected, spellcheck, style, type_, value)
-import Html.Events exposing (on, onBlur, onInput, preventDefaultOn)
-import Json.Decode as Decode
+import Html exposing (Html, div, h3, label, option, select, text)
+import Html.Attributes as Attr exposing (class, for, id, selected, type_, value)
+import Html.Events exposing (onBlur, onInput)
 import Ops.Op exposing (Change, OpKind(..))
 import Theme exposing (Theme)
-import Typst.Highlight as Highlight
+import Typst.Field as Field exposing (Field)
 import Typst.Keymap as Keymap
 import Typst.Port as Port
 
@@ -23,33 +21,8 @@ type alias Model =
     , deferDaysInput : String
     , preambleDraft : String
     , theme : Theme
-    , highlightTree : Maybe Highlight.Node
-    , highlightSeq : Int
-    , fieldHeight : Float
-    , drag : Maybe Drag
-    , scrollTop : Float
+    , field : Field
     }
-
-
-type alias Drag =
-    { startY : Float
-    , startHeight : Float
-    }
-
-
-defaultFieldHeight : Float
-defaultFieldHeight =
-    128
-
-
-minFieldHeight : Float
-minFieldHeight =
-    64
-
-
-maxFieldHeight : Float
-maxFieldHeight =
-    480
 
 
 default : Model
@@ -62,11 +35,7 @@ default =
     , deferDaysInput = "2"
     , preambleDraft = ""
     , theme = Theme.System
-    , highlightTree = Nothing
-    , highlightSeq = 0
-    , fieldHeight = defaultFieldHeight
-    , drag = Nothing
-    , scrollTop = 0
+    , field = Field.init preambleFieldId 128
     }
 
 
@@ -91,20 +60,17 @@ open context device model =
                 , deferDaysInput = String.fromInt settings.deferDays
                 , preambleDraft = context.preamble
                 , theme = device.theme
-                , highlightSeq = model.highlightSeq + 1
             }
+
+        ( field, highlightCmd ) =
+            Field.highlight context.preamble model.field
     in
-    ( newModel, Port.highlightTypst (preambleRequestId newModel.highlightSeq) context.preamble )
+    ( { newModel | field = field }, highlightCmd )
 
 
 preambleFieldId : String
 preambleFieldId =
     "settings-preamble"
-
-
-preambleRequestId : Int -> String
-preambleRequestId seq =
-    preambleFieldId ++ "#" ++ String.fromInt seq
 
 
 type Msg
@@ -116,11 +82,7 @@ type Msg
     | DeferDaysBlurred
     | ThemeChanged String
     | PreambleChanged String
-    | GotHighlightTree String Decode.Value
-    | HandlePressed Float
-    | HandleDragged Float
-    | HandleReleased
-    | Scrolled Float
+    | FieldMsg Field.Msg
     | KeyOutcome Keymap.Outcome
 
 
@@ -187,10 +149,10 @@ update msg model =
 
         PreambleChanged text_ ->
             let
-                newModel =
-                    { model | preambleDraft = text_, highlightSeq = model.highlightSeq + 1 }
+                ( field, highlightCmd ) =
+                    Field.highlight text_ model.field
             in
-            ( newModel, Port.highlightTypst (preambleRequestId newModel.highlightSeq) text_, NoOutMsg )
+            ( { model | preambleDraft = text_, field = field }, highlightCmd, NoOutMsg )
 
         KeyOutcome outcome ->
             case outcome of
@@ -206,35 +168,8 @@ update msg model =
                 Keymap.Replace edit ->
                     ( model, Port.applyEdit preambleFieldId edit, NoOutMsg )
 
-        GotHighlightTree requestId value ->
-            if requestId /= preambleRequestId model.highlightSeq then
-                ( model, Cmd.none, NoOutMsg )
-
-            else
-                ( { model | highlightTree = Decode.decodeValue Highlight.decoder value |> Result.toMaybe }
-                , Cmd.none
-                , NoOutMsg
-                )
-
-        HandlePressed clientY ->
-            ( { model | drag = Just { startY = clientY, startHeight = model.fieldHeight } }, Cmd.none, NoOutMsg )
-
-        HandleDragged clientY ->
-            case model.drag of
-                Just drag ->
-                    ( { model | fieldHeight = clamp minFieldHeight maxFieldHeight (drag.startHeight + (clientY - drag.startY)) }
-                    , Cmd.none
-                    , NoOutMsg
-                    )
-
-                Nothing ->
-                    ( model, Cmd.none, NoOutMsg )
-
-        HandleReleased ->
-            ( { model | drag = Nothing }, Cmd.none, NoOutMsg )
-
-        Scrolled scrollTop ->
-            ( { model | scrollTop = scrollTop }, Cmd.none, NoOutMsg )
+        FieldMsg fieldMsg ->
+            ( { model | field = Field.update fieldMsg model.field }, Cmd.none, NoOutMsg )
 
 
 committed : Int -> Int -> (Int -> OpKind) -> OutMsg
@@ -248,18 +183,7 @@ committed was now setting =
 
 subscriptions : Model -> Sub Msg
 subscriptions model =
-    Sub.batch
-        [ Port.typstHighlighted GotHighlightTree
-        , case model.drag of
-            Just _ ->
-                Sub.batch
-                    [ Browser.Events.onMouseMove (Decode.map HandleDragged (Decode.field "clientY" Decode.float))
-                    , Browser.Events.onMouseUp (Decode.succeed HandleReleased)
-                    ]
-
-            Nothing ->
-                Sub.none
-        ]
+    Sub.map FieldMsg (Field.subscriptions model.field)
 
 
 view : Model -> Html Msg
@@ -327,43 +251,11 @@ view model =
             [ div [ class "settings-field" ]
                 [ label [ for preambleFieldId ] [ text "Preamble" ]
                 , div [ class "settings-preamble-wrap" ]
-                    [ div
-                        [ class "note-editor-field-wrap"
-                        , style "height" (String.fromFloat model.fieldHeight ++ "px")
-                        ]
-                        [ div [ class "note-editor-highlight" ]
-                            [ div
-                                [ class "note-editor-highlight-scroll"
-                                , style "transform" ("translateY(-" ++ String.fromFloat model.scrollTop ++ "px)")
-                                ]
-                                [ case model.highlightTree of
-                                    Just tree ->
-                                        Highlight.view tree
-
-                                    Nothing ->
-                                        text model.preambleDraft
-                                ]
-                            ]
-                        , textarea
-                            [ id preambleFieldId
-                            , class "note-editor-field"
-                            , placeholder "Typst preamble"
-                            , value model.preambleDraft
-                            , attribute "autocorrect" "off"
-                            , attribute "autocapitalize" "off"
-                            , spellcheck False
-                            , onInput PreambleChanged
-                            , on "scroll" (Decode.map Scrolled (Decode.at [ "target", "scrollTop" ] Decode.float))
-                            , Keymap.onKeyDown False KeyOutcome
-                            ]
-                            []
-                        , div
-                            [ class "note-editor-resize-handle"
-                            , preventDefaultOn "mousedown"
-                                (Decode.map (\clientY -> ( HandlePressed clientY, True )) (Decode.field "clientY" Decode.float))
-                            ]
-                            []
-                        ]
+                    [ Field.view FieldMsg
+                        "Typst preamble"
+                        model.preambleDraft
+                        [ onInput PreambleChanged, Keymap.onKeyDown False KeyOutcome ]
+                        model.field
                     ]
                 ]
             ]

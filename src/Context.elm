@@ -2,6 +2,7 @@ module Context exposing (Context, fromLog)
 
 import Device exposing (Device)
 import Dict exposing (Dict)
+import Ops.Op exposing (OpKind(..))
 import Ops.OpsLog as OpsLog exposing (OpsLog)
 import Sea.Settings as Settings exposing (Settings)
 
@@ -24,6 +25,21 @@ fromLog device log =
                 preamble
 
             Nothing ->
-                Settings.latestPreamble log |> Maybe.withDefault ""
+                latestPreamble log |> Maybe.withDefault ""
     , images = OpsLog.latestImages log
     }
+
+
+latestPreamble : OpsLog -> Maybe String
+latestPreamble log =
+    OpsLog.foldl
+        (\op latest ->
+            case op.opKind of
+                SetPreamble preamble ->
+                    Just preamble
+
+                _ ->
+                    latest
+        )
+        Nothing
+        log

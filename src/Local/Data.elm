@@ -1,4 +1,4 @@
-port module Data exposing (exportData, importLoaded, requestImport)
+port module Local.Data exposing (exportData, importLoaded, requestImport)
 
 import Json.Encode as Encode
 

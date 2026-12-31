@@ -2,17 +2,16 @@ module Typst.Editor exposing (Model, Msg, OutMsg(..), currentSource, init, initW
 
 import Browser.Events
 import Dict exposing (Dict)
-import Html exposing (Html, div, img, span, text, textarea)
-import Html.Attributes exposing (attribute, class, classList, id, placeholder, spellcheck, src, style, value)
-import Html.Events exposing (on, onClick, onFocus, onInput, preventDefaultOn)
+import Html exposing (Html, div, img, span, text)
+import Html.Attributes exposing (class, classList, id, src)
+import Html.Events exposing (on, onClick, onFocus, onInput)
 import Json.Decode as Decode
 import Random
 import Task
 import Time
 import Typst.Editor.Images as Images
 import Typst.Editor.OutsideClick as OutsideClick
-import Typst.Editor.Resize as Resize
-import Typst.Highlight as Highlight
+import Typst.Field as Field exposing (Field)
 import Typst.Keymap as Keymap
 import Typst.Port as Port
 import UUID
@@ -31,10 +30,7 @@ type alias Model =
     , draftResult : Result String String
     , manualEditing : Bool
     , pendingRefocus : Bool
-    , fieldHeight : Float
-    , drag : Maybe Resize.Drag
-    , scrollTop : Float
-    , highlightTree : Maybe Highlight.Node
+    , field : Field
     , knownImages : Dict String String
     , pendingImages : Dict String String
     , requestSeq : Int
@@ -55,10 +51,7 @@ init id fieldPlaceholder shortcutHint chainable preamble knownImages =
     , draftResult = Err ""
     , manualEditing = False
     , pendingRefocus = False
-    , fieldHeight = Resize.defaultHeight
-    , drag = Nothing
-    , scrollTop = 0
-    , highlightTree = Nothing
+    , field = Field.init ("editable-typst-" ++ id) 96
     , knownImages = knownImages
     , pendingImages = Dict.empty
     , requestSeq = 0
@@ -68,35 +61,27 @@ init id fieldPlaceholder shortcutHint chainable preamble knownImages =
 
 initWithSource : String -> String -> String -> Bool -> String -> Dict String String -> String -> ( Model, Cmd Msg )
 initWithSource id fieldPlaceholder shortcutHint chainable preamble knownImages existingSource =
-    ( { id = id
-      , fieldPlaceholder = fieldPlaceholder
-      , shortcutHint = shortcutHint
-      , preamble = preamble
-      , chainable = chainable
-      , committedSource = existingSource
-      , committedResult = Err ""
-      , draftSource = existingSource
-      , draftResult = Err ""
-      , manualEditing = False
-      , pendingRefocus = False
-      , fieldHeight = Resize.defaultHeight
-      , drag = Nothing
-      , scrollTop = 0
-      , highlightTree = Nothing
-      , knownImages = knownImages
-      , pendingImages = Dict.empty
-      , requestSeq = 0
-      , imageError = Nothing
-      }
-    , if String.trim existingSource == "" then
-        Cmd.none
+    let
+        empty =
+            init id fieldPlaceholder shortcutHint chainable preamble knownImages
 
-      else
-        Cmd.batch
+        model =
+            { empty | committedSource = existingSource, draftSource = existingSource }
+    in
+    if String.trim existingSource == "" then
+        ( model, Cmd.none )
+
+    else
+        let
+            ( field, highlightCmd ) =
+                Field.highlight existingSource model.field
+        in
+        ( { model | field = field }
+        , Cmd.batch
             [ Port.compileTypst (requestId id 0) preamble existingSource (Images.attachments knownImages Dict.empty existingSource)
-            , Port.highlightTypst (requestId id 0) existingSource
+            , highlightCmd
             ]
-    )
+        )
 
 
 requestId : String -> Int -> String
@@ -139,15 +124,11 @@ type Msg
     | ImageErrorReceived String
     | GotTimeForImageInsert { data : String, start : Int, end : Int } Time.Posix
     | GotDraftResult String (Result String String)
-    | GotHighlightTree String Decode.Value
     | Committed
     | NativeBlurred Bool
     | WindowFocusChanged Bool
     | OutsideClicked
-    | HandlePressed Float
-    | HandleDragged Float
-    | HandleReleased
-    | Scrolled Float
+    | FieldMsg Field.Msg
     | Recompile
     | PreambleChanged String
     | KeyOutcome Keymap.Outcome
@@ -213,11 +194,14 @@ update msg model =
 
                 reqId =
                     requestId newModel.id newModel.requestSeq
+
+                ( field, highlightCmd ) =
+                    Field.highlight newSource newModel.field
             in
-            ( newModel
+            ( { newModel | field = field }
             , Cmd.batch
                 [ Port.compileTypst reqId newModel.preamble newSource (Images.attachments newModel.knownImages newModel.pendingImages newSource)
-                , Port.highlightTypst reqId newSource
+                , highlightCmd
                 ]
             , NoOutMsg
             )
@@ -274,11 +258,14 @@ update msg model =
 
                 reqId =
                     requestId newModel.id newModel.requestSeq
+
+                ( field, highlightCmd ) =
+                    Field.highlight newValue newModel.field
             in
-            ( newModel
+            ( { newModel | field = field }
             , Cmd.batch
                 [ Port.compileTypst reqId newModel.preamble newValue (Images.attachments newModel.knownImages newModel.pendingImages newValue)
-                , Port.highlightTypst reqId newValue
+                , highlightCmd
                 , Port.setSelection (textareaId newModel) newPos newPos
                 ]
             , case existingId of
@@ -298,16 +285,6 @@ update msg model =
 
             else
                 ( { model | committedResult = result }, Cmd.none, NoOutMsg )
-
-        GotHighlightTree incomingRequestId value ->
-            if incomingRequestId /= requestId model.id model.requestSeq then
-                ( model, Cmd.none, NoOutMsg )
-
-            else
-                ( { model | highlightTree = Decode.decodeValue Highlight.decoder value |> Result.toMaybe }
-                , Cmd.none
-                , NoOutMsg
-                )
 
         Committed ->
             let
@@ -348,28 +325,8 @@ update msg model =
             in
             ( committedModel, Port.blurField (textareaId model), outMsg )
 
-        HandlePressed clientY ->
-            ( { model | drag = Just (Resize.start clientY model.fieldHeight) }
-            , Cmd.none
-            , NoOutMsg
-            )
-
-        HandleDragged clientY ->
-            case model.drag of
-                Just currentDrag ->
-                    ( { model | fieldHeight = Resize.drag clientY currentDrag }
-                    , Cmd.none
-                    , NoOutMsg
-                    )
-
-                Nothing ->
-                    ( model, Cmd.none, NoOutMsg )
-
-        HandleReleased ->
-            ( { model | drag = Nothing }, Cmd.none, NoOutMsg )
-
-        Scrolled scrollTop ->
-            ( { model | scrollTop = scrollTop }, Cmd.none, NoOutMsg )
+        FieldMsg fieldMsg ->
+            ( { model | field = Field.update fieldMsg model.field }, Cmd.none, NoOutMsg )
 
         Recompile ->
             let
@@ -411,17 +368,8 @@ subscriptions : Model -> Sub Msg
 subscriptions model =
     Sub.batch
         [ Port.typstCompiled GotDraftResult
-        , Port.typstHighlighted GotHighlightTree
+        , Sub.map FieldMsg (Field.subscriptions model.field)
         , Port.windowFocusChanged WindowFocusChanged
-        , case model.drag of
-            Just _ ->
-                Sub.batch
-                    [ Browser.Events.onMouseMove (Decode.map HandleDragged (Decode.field "clientY" Decode.float))
-                    , Browser.Events.onMouseUp (Decode.succeed HandleReleased)
-                    ]
-
-            Nothing ->
-                Sub.none
         , if model.manualEditing then
             Browser.Events.onMouseDown (OutsideClick.decoder (boxId model) OutsideClicked)
 
@@ -462,47 +410,17 @@ view model =
         , onClick EditStarted
         ]
         [ div [ class "editor-edit" ]
-            (div
-                [ class "note-editor-field-wrap"
-                , style "height" (String.fromFloat model.fieldHeight ++ "px")
+            (Field.view FieldMsg
+                model.fieldPlaceholder
+                model.draftSource
+                [ onInput DraftChanged
+                , on "typst-blur" nativeBlurDecoder
+                , onFocus FocusRequested
+                , on "typst-image-data" imageDataDecoder
+                , on "typst-image-error" imageErrorDecoder
+                , Keymap.onKeyDown model.chainable KeyOutcome
                 ]
-                [ div [ class "note-editor-highlight" ]
-                    [ div
-                        [ class "note-editor-highlight-scroll"
-                        , style "transform" ("translateY(-" ++ String.fromFloat model.scrollTop ++ "px)")
-                        ]
-                        [ case model.highlightTree of
-                            Just tree ->
-                                Highlight.view tree
-
-                            Nothing ->
-                                text model.draftSource
-                        ]
-                    ]
-                , textarea
-                    [ id (textareaId model)
-                    , class "note-editor-field"
-                    , placeholder model.fieldPlaceholder
-                    , value model.draftSource
-                    , attribute "autocorrect" "off"
-                    , attribute "autocapitalize" "off"
-                    , spellcheck False
-                    , onInput DraftChanged
-                    , on "typst-blur" nativeBlurDecoder
-                    , onFocus FocusRequested
-                    , on "scroll" (Decode.map Scrolled (Decode.at [ "target", "scrollTop" ] Decode.float))
-                    , on "typst-image-data" imageDataDecoder
-                    , on "typst-image-error" imageErrorDecoder
-                    , Keymap.onKeyDown model.chainable KeyOutcome
-                    ]
-                    []
-                , div
-                    [ class "note-editor-resize-handle"
-                    , preventDefaultOn "mousedown"
-                        (Decode.map (\clientY -> ( HandlePressed clientY, True )) (Decode.field "clientY" Decode.float))
-                    ]
-                    []
-                ]
+                model.field
                 :: (if String.trim model.draftSource == "" then
                         []
 
@@ -541,4 +459,4 @@ svgDataUrl svg =
 
 textareaId : Model -> String
 textareaId model =
-    "editable-typst-" ++ model.id
+    model.field.id
