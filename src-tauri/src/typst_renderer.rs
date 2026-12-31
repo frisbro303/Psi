@@ -70,12 +70,17 @@ impl World for SimpleWorld {
     fn source(&self, id: FileId) -> FileResult<Source> {
         if id == self.source.id() {
             Ok(self.source.clone())
+        } else if let VirtualRoot::Package(spec) = id.root() {
+            crate::packages::source(id, spec)
         } else {
             Err(FileError::NotFound(id.vpath().get_without_slash().into()))
         }
     }
 
     fn file(&self, id: FileId) -> FileResult<Bytes> {
+        if let VirtualRoot::Package(spec) = id.root() {
+            return crate::packages::file(spec, id.vpath());
+        }
         self.attachments
             .get(&id)
             .cloned()
@@ -109,6 +114,34 @@ fn sanitize_ink(ink: &str) -> &str {
     }
 }
 
+fn is_light(ink: &str) -> bool {
+    let hex = ink.strip_prefix('#').unwrap_or(ink);
+    let digits: Vec<u32> = hex.chars().filter_map(|c| c.to_digit(16)).collect();
+    let channel = |i: usize| match digits.len() {
+        3 => digits[i] * 17,
+        6 => digits[2 * i] * 16 + digits[2 * i + 1],
+        _ => 0,
+    };
+    channel(0) * 299 + channel(1) * 587 + channel(2) * 114 > 128_000
+}
+
+fn tau_theme(ink: &str) -> String {
+    let (muted, accent, danger, warning, success, border, background, surface) = if is_light(ink) {
+        (
+            "#9aa0a8", "#5b7cfa", "#f87171", "#f59e0b", "#22c55e", "#34363a", "#1e1f22", "#202225",
+        )
+    } else {
+        (
+            "#6b7280", "#3b5bfd", "#dc2626", "#d97706", "#16a34a", "#e5e7eb", "#ffffff", "#f7f7f8",
+        )
+    };
+    let c = |hex: &str| format!("rgb(\"{hex}\")");
+    format!(
+        "#let tau-theme = (foreground: {}, muted: {}, dim: {}, accent: {}, danger: {}, warning: {}, success: {}, link: {}, border: {}, background: {}, surface: {}, user: {}, pending: {}, passed: {}, failed: {})\n",
+        c(ink), c(muted), c(muted), c(accent), c(danger), c(warning), c(success), c(accent), c(border), c(background), c(surface), c(accent), c(muted), c(success), c(danger)
+    )
+}
+
 const TOP_MARGIN_CM: f64 = 0.1;
 
 fn card_preamble(width_pt: f64, text_size_pt: f64, ink: &str) -> String {
@@ -124,7 +157,8 @@ fn card_preamble(width_pt: f64, text_size_pt: f64, ink: &str) -> String {
     };
     let ink = sanitize_ink(ink);
     format!(
-        "#set page(width: {width_pt}pt, height: auto, margin: (rest: {TOP_MARGIN_CM}cm, bottom: 0.4cm), fill: none)\n#set text(size: {text_size_pt}pt, fill: rgb(\"{ink}\"))\n"
+        "#set page(width: {width_pt}pt, height: auto, margin: (rest: {TOP_MARGIN_CM}cm, bottom: 0.4cm), fill: none)\n#set text(size: {text_size_pt}pt, fill: rgb(\"{ink}\"))\n{}",
+        tau_theme(ink)
     )
 }
 

@@ -2,6 +2,7 @@ mod deep_link;
 mod local_db;
 mod local_store;
 mod menu;
+mod packages;
 mod typst_highlight;
 mod typst_renderer;
 mod zoom;
