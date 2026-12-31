@@ -127,7 +127,7 @@ update msg model =
                 in
                 ( fresh model.preamble model.knownImages
                 , Cmd.none
-                , Submitted (\now -> CreateCard { id = Op.newCardId now, front = front, back = back })
+                , Submitted (\now -> CreateCard { id = Op.newCardId now, front = front, back = back, source = Nothing })
                 )
 
         CancelClicked ->

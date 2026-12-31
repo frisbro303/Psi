@@ -1211,3 +1211,9 @@ button:focus-visible .btn-hint {
     visibility: hidden !important;
   }
 }
+
+.review-source {
+  color: var(--muted);
+  font-size: 0.8rem;
+  margin: 12px 0 0;
+}

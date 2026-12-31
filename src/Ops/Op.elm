@@ -4,7 +4,7 @@ import Iso8601
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Random
-import Deck.Card exposing (CardId)
+import Deck.Card exposing (CardId, Source)
 import Deck.FSRS exposing (Rating(..))
 import Time exposing (Posix)
 import UUID exposing (UUID)
@@ -58,6 +58,7 @@ type OpKind
         { id : CardId
         , front : String
         , back : String
+        , source : Maybe Source
         }
     | EditCard
         { id : CardId
@@ -113,11 +114,12 @@ opKindDecoder =
             (\kind ->
                 case kind of
                     "CreateCard" ->
-                        Decode.map3
-                            (\id front back -> CreateCard { id = id, front = front, back = back })
+                        Decode.map4
+                            (\id front back source -> CreateCard { id = id, front = front, back = back, source = source })
                             (Decode.field "id" uuidDecoder)
                             (Decode.field "front" Decode.string)
                             (Decode.field "back" Decode.string)
+                            (Decode.maybe (Decode.field "source" sourceDecoder))
 
                     "EditCard" ->
                         Decode.map3
@@ -167,6 +169,15 @@ opKindDecoder =
             )
 
 
+sourceDecoder : Decode.Decoder Source
+sourceDecoder =
+    Decode.map4 Source
+        (Decode.field "path" Decode.string)
+        (Decode.field "hash" Decode.string)
+        (Decode.field "page" Decode.int)
+        (Decode.field "quote" Decode.string)
+
+
 ratingDecoder : Decode.Decoder Rating
 ratingDecoder =
     Decode.string
@@ -206,13 +217,29 @@ encoder op =
 opKindEncoder : OpKind -> Encode.Value
 opKindEncoder opKind =
     case opKind of
-        CreateCard { id, front, back } ->
+        CreateCard { id, front, back, source } ->
             Encode.object
-                [ ( "kind", Encode.string "CreateCard" )
-                , ( "id", uuidEncoder id )
-                , ( "front", Encode.string front )
-                , ( "back", Encode.string back )
-                ]
+                ([ ( "kind", Encode.string "CreateCard" )
+                 , ( "id", uuidEncoder id )
+                 , ( "front", Encode.string front )
+                 , ( "back", Encode.string back )
+                 ]
+                    ++ (case source of
+                            Just { path, hash, page, quote } ->
+                                [ ( "source"
+                                  , Encode.object
+                                        [ ( "path", Encode.string path )
+                                        , ( "hash", Encode.string hash )
+                                        , ( "page", Encode.int page )
+                                        , ( "quote", Encode.string quote )
+                                        ]
+                                  )
+                                ]
+
+                            Nothing ->
+                                []
+                       )
+                )
 
         EditCard { id, front, back } ->
             Encode.object

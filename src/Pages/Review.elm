@@ -26,6 +26,7 @@ type alias CurrentCard =
     , back : Editor.Model
     , revealed : Bool
     , menuOpen : Bool
+    , source : Maybe Card.Source
     }
 
 
@@ -144,6 +145,7 @@ update context msg model =
                         , back = backModel
                         , revealed = False
                         , menuOpen = False
+                        , source = card.source
                         }
                     , Cmd.batch [ Cmd.map FrontMsg frontCmd, Cmd.map BackMsg backCmd ]
                     , NoOutMsg
@@ -365,8 +367,31 @@ view deferDays isLoggedIn model =
                             else
                                 []
                            )
+                        ++ (case current.source of
+                                Just source ->
+                                    [ p [ class "review-source" ] [ text (sourceLabel source) ] ]
+
+                                Nothing ->
+                                    []
+                           )
                     )
                 ]
+
+
+sourceLabel : Card.Source -> String
+sourceLabel source =
+    let
+        name =
+            source.path |> String.split "/" |> List.reverse |> List.head |> Maybe.withDefault source.path
+
+        paper =
+            if String.endsWith ".pdf" name then
+                String.dropRight 4 name
+
+            else
+                name
+    in
+    paper ++ ", p. " ++ String.fromInt source.page
 
 
 viewActions : Model -> Html Msg

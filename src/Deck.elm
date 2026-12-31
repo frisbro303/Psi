@@ -147,9 +147,9 @@ updateCard id transform deck =
 applyOp : Float -> Op -> Deck -> Deck
 applyOp desiredRetention op deck =
     case op.opKind of
-        CreateCard { id, front, back } ->
+        CreateCard { id, front, back, source } ->
             insertCard
-                (Card.new id front back op.timeStamp)
+                (Card.new id front back op.timeStamp |> (\card -> { card | source = source }))
                 deck
 
         EditCard { id, front, back } ->

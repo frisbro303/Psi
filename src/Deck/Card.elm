@@ -1,4 +1,4 @@
-module Deck.Card exposing (Card, CardId, defer, isDue, isLearning, new, resetToLearning, review)
+module Deck.Card exposing (Card, CardId, Source, defer, isDue, isLearning, new, resetToLearning, review)
 
 import Deck.FSRS as FSRS exposing (Rating(..))
 import Deck.Learning as Learning exposing (Steps)
@@ -16,6 +16,15 @@ type alias Card =
     , back : String
     , fsrs : FSRS.State
     , steps : Maybe Steps
+    , source : Maybe Source
+    }
+
+
+type alias Source =
+    { path : String
+    , hash : String
+    , page : Int
+    , quote : String
     }
 
 
@@ -26,6 +35,7 @@ new id front back now =
     , back = back
     , fsrs = FSRS.initialState now
     , steps = Nothing
+    , source = Nothing
     }
 
 
