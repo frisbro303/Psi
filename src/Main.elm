@@ -1,10 +1,12 @@
 module Main exposing (main)
 
+import Ai
 import Browser
 import Browser.Events
 import Context exposing (Context)
 import DeepLink
 import Device exposing (Device)
+import Drafts
 import Frame
 import Html exposing (Html, button, div, h3, text)
 import Html.Attributes exposing (class)
@@ -43,6 +45,7 @@ type alias Model =
     , device : Device
     , context : Context
     , add : Add.Model
+    , drafts : Drafts.Model
     , review : Review.Model
     , stats : Stats.Model
     , settings : Settings.Model
@@ -59,6 +62,8 @@ type Msg
     | StoreLoaded String Decode.Value
     | LocalOpsMsg LocalOps.Msg
     | AddMsg Add.Msg
+    | DraftsMsg Drafts.Msg
+    | PdfDropped String
     | ReviewMsg Review.Msg
     | StatsMsg Stats.Msg
     | SettingsMsg Settings.Msg
@@ -104,6 +109,7 @@ init entropy =
       , device = Device.default
       , context = context
       , add = Add.init context
+      , drafts = Drafts.init context.preamble context.images
       , review = Review.init
       , stats = statsModel
       , settings = Settings.default
@@ -136,19 +142,22 @@ refresh model =
         ( refreshed, Cmd.none )
 
     else
-        toEditors (Add.preambleChanged context.preamble) (Review.preambleChanged context.preamble) refreshed
+        toEditors (Add.preambleChanged context.preamble) (Review.preambleChanged context.preamble) (Drafts.preambleChanged context.preamble) refreshed
 
 
-toEditors : Add.Msg -> Review.Msg -> Model -> ( Model, Cmd Msg )
-toEditors addMsg reviewMsg model =
+toEditors : Add.Msg -> Review.Msg -> Drafts.Msg -> Model -> ( Model, Cmd Msg )
+toEditors addMsg reviewMsg draftsMsg model =
     let
         ( afterAdd, addCmd ) =
             updateAdd addMsg model
 
         ( afterReview, reviewCmd ) =
             updateReview reviewMsg afterAdd
+
+        ( afterDrafts, draftsCmd ) =
+            updateDrafts draftsMsg afterReview
     in
-    ( afterReview, Cmd.batch [ addCmd, reviewCmd ] )
+    ( afterDrafts, Cmd.batch [ addCmd, reviewCmd, draftsCmd ] )
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -202,6 +211,16 @@ update msg model =
 
         AddMsg addMsg ->
             updateAdd addMsg model
+
+        DraftsMsg draftsMsg ->
+            updateDrafts draftsMsg model
+
+        PdfDropped path ->
+            if model.page == Page.Add then
+                updateDrafts (Drafts.pdfDropped path) model
+
+            else
+                ( model, Cmd.none )
 
         ReviewMsg reviewMsg ->
             updateReview reviewMsg model
@@ -304,7 +323,7 @@ update msg model =
             )
 
         Rerender ->
-            toEditors Add.themeChanged Review.themeChanged model
+            toEditors Add.themeChanged Review.themeChanged Drafts.themeChanged model
 
         ExportDataClicked ->
             ( model, Data.exportData (Encode.list Op.encoder (OpsLog.toList (LocalOps.log model.localOps))) )
@@ -413,6 +432,15 @@ updateAdd addMsg model =
     ( { updated | add = addModel }, Cmd.batch [ Cmd.map AddMsg addCmd, outCmd ] )
 
 
+updateDrafts : Drafts.Msg -> Model -> ( Model, Cmd Msg )
+updateDrafts draftsMsg model =
+    let
+        ( draftsModel, draftsCmd, Drafts.Records changes ) =
+            Drafts.update draftsMsg model.drafts
+    in
+    ( { model | drafts = draftsModel }, Cmd.batch (Cmd.map DraftsMsg draftsCmd :: List.map record changes) )
+
+
 updateReview : Review.Msg -> Model -> ( Model, Cmd Msg )
 updateReview reviewMsg model =
     let
@@ -432,6 +460,13 @@ updateReview reviewMsg model =
 
                 Review.LoginRequested ->
                     ( { model | page = Page.Account }, Cmd.none )
+
+                Review.SplitRequested card ->
+                    let
+                        ( draftsModel, draftsCmd ) =
+                            Drafts.split card model.drafts
+                    in
+                    ( { model | page = Page.Add, drafts = draftsModel }, Cmd.map DraftsMsg draftsCmd )
     in
     ( { updated | review = reviewModel }, Cmd.batch [ Cmd.map ReviewMsg reviewCmd, outCmd ] )
 
@@ -567,7 +602,10 @@ pageContent model =
             Html.map ReviewMsg (Review.view model.context.settings.deferDays (model.session /= Nothing) model.review)
 
         Page.Add ->
-            Html.map AddMsg (Add.view model.add)
+            div [ class "add-page" ]
+                [ Html.map AddMsg (Add.view model.add)
+                , Html.map DraftsMsg (Drafts.view model.drafts)
+                ]
 
         Page.Stats ->
             div [ class "stats-card" ] [ Html.map StatsMsg (Stats.view model.stats) ]
@@ -603,6 +641,8 @@ subscriptions model =
         [ Store.loaded StoreLoaded
         , Sub.map LocalOpsMsg (LocalOps.subscriptions model.session)
         , Sub.map AddMsg (Add.subscriptions model.add)
+        , Sub.map DraftsMsg (Drafts.subscriptions model.drafts)
+        , Ai.pdfDropped PdfDropped
         , Sub.map ReviewMsg (Review.subscriptions model.review)
         , Sub.map SettingsMsg (Settings.subscriptions model.settings)
         , Data.importLoaded GotImportedJson

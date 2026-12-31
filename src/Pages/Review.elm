@@ -100,6 +100,7 @@ type Msg
     | DeleteClicked
     | ResetLearningClicked
     | DeferClicked
+    | SplitClicked
     | AddCardClicked
     | LoginClicked
     | ThemeChanged
@@ -111,6 +112,7 @@ type OutMsg
     | Record Change
     | AddRequested
     | LoginRequested
+    | SplitRequested { id : Card.CardId, front : String, back : String, source : Maybe Card.Source }
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, OutMsg )
@@ -214,6 +216,22 @@ update context msg model =
 
         DeferClicked ->
             onCurrent (\current -> always (DeferCard { id = current.id, days = context.settings.deferDays })) model
+
+        SplitClicked ->
+            case model of
+                Reviewing current ->
+                    ( NotAsked
+                    , Cmd.none
+                    , SplitRequested
+                        { id = current.id
+                        , front = Editor.currentSource current.front
+                        , back = Editor.currentSource current.back
+                        , source = current.source
+                        }
+                    )
+
+                _ ->
+                    ( model, Cmd.none, NoOutMsg )
 
         AddCardClicked ->
             ( model, Cmd.none, AddRequested )
@@ -342,6 +360,11 @@ view deferDays isLoggedIn model =
                                         [ text "Push to learning" ]
                                     , button
                                         [ class "context-menu-item"
+                                        , onClick SplitClicked
+                                        ]
+                                        [ text "Split" ]
+                                    , button
+                                        [ class "context-menu-item"
                                         , onClick DeferClicked
                                         ]
                                         [ text ("Defer (+" ++ String.fromInt deferDays ++ " days)") ]
@@ -369,29 +392,13 @@ view deferDays isLoggedIn model =
                            )
                         ++ (case current.source of
                                 Just source ->
-                                    [ p [ class "review-source" ] [ text (sourceLabel source) ] ]
+                                    [ p [ class "review-source" ] [ text (Card.sourceLabel source) ] ]
 
                                 Nothing ->
                                     []
                            )
                     )
                 ]
-
-
-sourceLabel : Card.Source -> String
-sourceLabel source =
-    let
-        name =
-            source.path |> String.split "/" |> List.reverse |> List.head |> Maybe.withDefault source.path
-
-        paper =
-            if String.endsWith ".pdf" name then
-                String.dropRight 4 name
-
-            else
-                name
-    in
-    paper ++ ", p. " ++ String.fromInt source.page
 
 
 viewActions : Model -> Html Msg

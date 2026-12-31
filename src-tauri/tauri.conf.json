@@ -21,7 +21,7 @@
           "x": 16,
           "y": 20
         },
-        "dragDropEnabled": false
+        "dragDropEnabled": true
       }
     ],
     "security": {

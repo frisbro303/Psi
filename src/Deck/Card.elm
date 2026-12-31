@@ -1,4 +1,4 @@
-module Deck.Card exposing (Card, CardId, Source, defer, isDue, isLearning, new, resetToLearning, review)
+module Deck.Card exposing (Card, CardId, Source, defer, isDue, isLearning, new, resetToLearning, review, sourceLabel)
 
 import Deck.FSRS as FSRS exposing (Rating(..))
 import Deck.Learning as Learning exposing (Steps)
@@ -153,3 +153,19 @@ isDue : Posix -> Card -> Bool
 isDue now card =
     Time.posixToMillis card.fsrs.due
         <= Time.posixToMillis now
+
+
+sourceLabel : Source -> String
+sourceLabel source =
+    let
+        name =
+            source.path |> String.split "/" |> List.reverse |> List.head |> Maybe.withDefault source.path
+
+        paper =
+            if String.endsWith ".pdf" name then
+                String.dropRight 4 name
+
+            else
+                name
+    in
+    paper ++ ", p. " ++ String.fromInt source.page

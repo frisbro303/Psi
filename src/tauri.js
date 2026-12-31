@@ -1,3 +1,5 @@
+import { dropImage } from "./Typst/editor.js";
+
 const inkFor = (darkMode) => (darkMode ? "#e8e9ec" : "#1c1e21");
 
 function isDarkMode() {
@@ -179,6 +181,39 @@ export function setupTauri(app) {
   window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
     const theme = document.documentElement.getAttribute("data-theme");
     if (theme !== "light" && theme !== "dark") app.ports.themeAppliedPort.send(null);
+  });
+
+  const invoke = window.__TAURI__.core.invoke;
+  const sendStatus = (status) => app.ports.aiModelPort.send(status);
+  window.__TAURI__.event.listen("ai-model", ({ payload }) => sendStatus(payload));
+  invoke("ai_status").then(sendStatus);
+  window.__TAURI__.event.listen("ai-pdf", ({ payload }) => app.ports.aiPageDraftedPort.send(payload));
+
+  const drafted = (promise) =>
+    promise
+      .then((cards) => app.ports.aiDraftedPort.send({ cards }))
+      .catch((error) => app.ports.aiDraftedPort.send({ error: String(error) }));
+
+  app.ports.aiDraftPort.subscribe(({ text, preamble }) => drafted(invoke("ai_draft", { text, preamble })));
+  app.ports.aiSplitPort.subscribe(({ front, back, preamble }) => drafted(invoke("ai_split", { front, back, preamble })));
+  app.ports.aiPdfPort.subscribe(({ path, preamble }) => invoke("ai_pdf", { path, preamble }));
+  app.ports.aiCancelPort.subscribe(() => invoke("ai_cancel"));
+  app.ports.aiDownloadPort.subscribe(() => invoke("ai_download"));
+
+  const IMAGE = /\.(png|jpe?g|gif|webp|bmp|tiff?|heic)$/i;
+  window.__TAURI__.event.listen("tauri://drag-drop", async ({ payload }) => {
+    const { paths = [], position } = payload;
+    for (const path of paths) {
+      if (/\.pdf$/i.test(path)) {
+        app.ports.pdfDroppedPort.send(path);
+      } else if (IMAGE.test(path) && position) {
+        const scale = window.devicePixelRatio || 1;
+        const target = document.elementFromPoint(position.x / scale, position.y / scale);
+        const base64 = await invoke("read_dropped_image", { path });
+        const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+        await dropImage(target, new Blob([bytes]));
+      }
+    }
   });
 
   app.ports.exportDataPort.subscribe(async (json) => {

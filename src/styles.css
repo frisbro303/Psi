@@ -1227,3 +1227,66 @@ button:focus-visible .btn-hint {
   font-size: 0.85rem;
   cursor: pointer;
 }
+
+.drafts {
+  margin-top: 3rem;
+  padding-bottom: 3rem;
+  align-items: stretch;
+}
+
+.drafts-heading {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.drafts-note {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 6rem;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 0.95rem;
+  resize: vertical;
+}
+
+.drafts-note:focus {
+  background: var(--hover-bg);
+}
+
+.drafts-status {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.drafts-summary {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+  border-top: 1px solid var(--border);
+  padding-top: 1rem;
+}
+
+.drafts-summary span {
+  flex: 1;
+}
+
+.draft-proposal {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}

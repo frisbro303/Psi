@@ -1,3 +1,4 @@
+mod ai;
 mod deep_link;
 mod local_db;
 mod local_store;
@@ -26,6 +27,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             deep_link::listen(app);
+            ai::setup(app.handle());
             Ok(())
         })
         .plugin(tauri_plugin_store::Builder::new().build())
@@ -42,8 +44,20 @@ pub fn run() {
             db_set_sync_cursor,
             highlight_typst,
             set_zoom,
-            take_deep_link
+            take_deep_link,
+            ai::ai_status,
+            ai::ai_download,
+            ai::ai_cancel,
+            ai::ai_draft,
+            ai::ai_split,
+            ai::ai_pdf,
+            ai::read_dropped_image
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|_, event| {
+            if let tauri::RunEvent::Exit = event {
+                ai::unload();
+            }
+        });
 }

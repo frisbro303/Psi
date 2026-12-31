@@ -56,12 +56,12 @@ function imageFileFromClipboard(clipboardData) {
   return null;
 }
 
-function imageFileFromDataTransfer(dataTransfer) {
-  if (!dataTransfer) return null;
-  for (const file of dataTransfer.files) {
-    if (file.type.startsWith("image/")) return file;
-  }
-  return null;
+export async function dropImage(target, blob) {
+  const box = target && target.closest(".review-box");
+  const el = box && box.querySelector("textarea.note-editor-field");
+  if (!el) return;
+  focusField(el);
+  await dispatchImageData(el, blob);
 }
 
 function openImagePicker(el) {
@@ -89,20 +89,6 @@ function setupImageInsertion() {
     },
     true
   );
-
-  document.addEventListener("dragover", (event) => {
-    event.preventDefault();
-  });
-
-  document.addEventListener("drop", async (event) => {
-    event.preventDefault();
-    const el = event.target;
-    if (!isImageCapableField(el)) return;
-    const file = imageFileFromDataTransfer(event.dataTransfer);
-    if (!file) return;
-    focusField(el);
-    await dispatchImageData(el, file);
-  });
 
   document.addEventListener("contextmenu", (event) => {
     const el = event.target;
