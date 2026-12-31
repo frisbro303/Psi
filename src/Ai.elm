@@ -1,4 +1,4 @@
-port module Ai exposing (Draft, ModelStatus(..), PageDrafted, cancel, draft, drafted, modelChanged, pageDrafted, pdfDropped, readPdf, retryDownload, split)
+port module Ai exposing (Draft, ModelStatus(..), PageDrafted, Streamed(..), cancel, draft, drafted, modelChanged, pageDrafted, pdfDropped, readPdf, retryDownload, split)
 
 import Json.Decode as Decode
 
@@ -45,6 +45,11 @@ type alias Draft =
     }
 
 
+type Streamed
+    = Card Draft
+    | Finished (Maybe String)
+
+
 type alias PageDrafted =
     { path : String
     , hash : String
@@ -86,17 +91,17 @@ modelChanged toMsg =
     aiModelPort (Decode.decodeValue statusDecoder >> Result.withDefault Unknown >> toMsg)
 
 
-drafted : (Result String (List Draft) -> msg) -> Sub msg
+drafted : (Streamed -> msg) -> Sub msg
 drafted toMsg =
     aiDraftedPort
         (Decode.decodeValue
             (Decode.oneOf
-                [ Decode.field "cards" (Decode.list draftDecoder) |> Decode.map Ok
-                , Decode.field "error" Decode.string |> Decode.map Err
+                [ Decode.field "card" draftDecoder |> Decode.map Card
+                , Decode.field "error" Decode.string |> Decode.map (Just >> Finished)
+                , Decode.succeed (Finished Nothing)
                 ]
             )
-            >> Result.mapError Decode.errorToString
-            >> Result.andThen identity
+            >> Result.withDefault (Finished (Just "Psi couldn't read the model's answer."))
             >> toMsg
         )
 

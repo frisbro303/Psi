@@ -90,7 +90,7 @@ type Msg
     | NoteHandleDragged Float
     | NoteHandleReleased
     | DraftClicked
-    | Drafted (Result String (List Ai.Draft))
+    | Drafted Ai.Streamed
     | PageDrafted Ai.PageDrafted
     | PdfDropped String
     | StopClicked
@@ -163,34 +163,43 @@ update msg model =
             else
                 ( { model | job = Just Drafting, error = Nothing }, Ai.draft model.preamble model.note, Records [] )
 
-        Drafted result ->
-            case ( result, model.job ) of
-                ( Ok drafts, Just Splitting ) ->
-                    let
-                        origin =
-                            model.splitting
-                    in
-                    fill
-                        { model | job = Nothing, splitting = Nothing }
-                        (List.map
-                            (\d ->
-                                { front = d.front
-                                , back = d.back
-                                , source = Maybe.andThen .source origin
-                                , origin = Maybe.map .id origin
-                                }
-                            )
-                            drafts
-                        )
-                        |> noRecords
+        Drafted (Ai.Card d) ->
+            let
+                origin =
+                    if model.job == Just Splitting then
+                        model.splitting
 
-                ( Ok drafts, _ ) ->
-                    fill { model | job = Nothing, note = "" }
-                        (List.map (\d -> { front = d.front, back = d.back, source = Nothing, origin = Nothing }) drafts)
-                        |> noRecords
+                    else
+                        Nothing
+            in
+            fill model
+                [ { front = d.front
+                  , back = d.back
+                  , source = Maybe.andThen .source origin
+                  , origin = Maybe.map .id origin
+                  }
+                ]
+                |> noRecords
 
-                ( Err error, _ ) ->
-                    ( { model | job = Nothing, splitting = Nothing, error = Just error }, Cmd.none, Records [] )
+        Drafted (Ai.Finished error) ->
+            let
+                finished =
+                    { model
+                        | job = Nothing
+                        , splitting = Nothing
+                        , error = error
+                        , note =
+                            if model.job == Just Drafting && error == Nothing then
+                                ""
+
+                            else
+                                model.note
+                    }
+
+                ( settled, deletions ) =
+                    settleSplits [] (List.filterMap (Maybe.map .id) [ model.splitting ]) finished
+            in
+            ( settled, Cmd.none, Records deletions )
 
         PdfDropped path ->
             if model.job /= Nothing then

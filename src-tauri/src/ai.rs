@@ -258,7 +258,7 @@ fn clip(input: &str) -> String {
     input.chars().take(MOST_INPUT_CHARS).collect()
 }
 
-fn generate(user: &str, grammar: &str) -> Result<String, String> {
+fn generate(user: &str, grammar: &str, on_card: &mut dyn FnMut(Draft)) -> Result<(), String> {
     if !matches!(ai_status(), ModelStatus::Ready) {
         return Err("The AI model hasn't finished downloading yet.".into());
     }
@@ -308,6 +308,7 @@ fn generate(user: &str, grammar: &str) -> Result<String, String> {
         LlamaSampler::dist(rand_seed()),
     ]);
     let mut out = Vec::new();
+    let mut objects = Objects::default();
     let mut at = tokens.len();
     while at < CONTEXT as usize {
         if CANCEL.load(Ordering::SeqCst) {
@@ -318,12 +319,62 @@ fn generate(user: &str, grammar: &str) -> Result<String, String> {
             break;
         }
         out.extend(vocab.token_to_piece(token, false, None));
+        for card in objects.scan(&out) {
+            on_card(card);
+        }
         batch.clear();
         batch.add(token, at as i32, &[0], true).map_err(text)?;
         at += 1;
         context.decode(&mut batch).map_err(text)?;
     }
-    Ok(String::from_utf8_lossy(&out).into_owned())
+    Ok(())
+}
+
+#[derive(Default)]
+struct Objects {
+    scanned: usize,
+    depth: usize,
+    start: usize,
+    in_string: bool,
+    escaped: bool,
+}
+
+impl Objects {
+    fn scan(&mut self, out: &[u8]) -> Vec<Draft> {
+        let mut found = Vec::new();
+        for (index, byte) in out.iter().enumerate().skip(self.scanned) {
+            if self.in_string {
+                if self.escaped {
+                    self.escaped = false;
+                } else if *byte == b'\\' {
+                    self.escaped = true;
+                } else if *byte == b'"' {
+                    self.in_string = false;
+                }
+                continue;
+            }
+            match byte {
+                b'"' => self.in_string = true,
+                b'{' => {
+                    if self.depth == 0 {
+                        self.start = index;
+                    }
+                    self.depth += 1;
+                }
+                b'}' if self.depth > 0 => {
+                    self.depth -= 1;
+                    if self.depth == 0 {
+                        if let Ok(card) = serde_json::from_slice(&out[self.start..=index]) {
+                            found.push(card);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.scanned = out.len();
+        found
+    }
 }
 
 fn rand_seed() -> u32 {
@@ -331,10 +382,6 @@ fn rand_seed() -> u32 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.subsec_nanos())
         .unwrap_or(0)
-}
-
-fn read_cards(output: &str) -> Result<Vec<Draft>, String> {
-    serde_json::from_str(output).map_err(|_| "The model's answer couldn't be read.".to_string())
 }
 
 fn compile_error(source: &str, preamble: &str) -> Option<String> {
@@ -358,23 +405,30 @@ fn card_errors(card: &Draft, preamble: &str) -> Option<String> {
     (!errors.is_empty()).then(|| errors.join("\n"))
 }
 
-fn drafts(user: &str, quoted: bool, preamble: &str) -> Result<Vec<Draft>, String> {
+fn drafts(
+    user: &str,
+    quoted: bool,
+    preamble: &str,
+    emit: &mut dyn FnMut(Draft),
+) -> Result<(), String> {
     let grammar = cards_grammar(quoted);
-    let mut cards = read_cards(&generate(user, &grammar)?)?;
+    let mut broken: Vec<(Draft, String)> = Vec::new();
+    generate(
+        user,
+        &grammar,
+        &mut |card| match card_errors(&card, preamble) {
+            None => emit(card),
+            Some(error) => broken.push((card, error)),
+        },
+    )?;
     for _ in 0..FIX_ROUNDS {
-        let broken: Vec<(usize, String)> = cards
-            .iter()
-            .enumerate()
-            .filter_map(|(index, card)| card_errors(card, preamble).map(|error| (index, error)))
-            .collect();
         if broken.is_empty() {
             break;
         }
         let listing = broken
             .iter()
             .enumerate()
-            .map(|(n, (index, error))| {
-                let card = &cards[*index];
+            .map(|(n, (card, error))| {
                 let quote = if quoted {
                     format!("\nQuote: {}", card.quote)
                 } else {
@@ -389,15 +443,28 @@ fn drafts(user: &str, quoted: bool, preamble: &str) -> Result<Vec<Draft>, String
             })
             .collect::<Vec<_>>()
             .join("\n\n");
-        let fixed = read_cards(&generate(&FIX.replace("{cards}", &listing), &grammar)?)?;
-        if fixed.len() != broken.len() {
+        let mut still: Vec<(Draft, String)> = Vec::new();
+        let mut answered = 0;
+        let fixing = generate(&FIX.replace("{cards}", &listing), &grammar, &mut |card| {
+            answered += 1;
+            match card_errors(&card, preamble) {
+                None => emit(card),
+                Some(error) => still.push((card, error)),
+            }
+        });
+        if CANCEL.load(Ordering::SeqCst) {
+            return fixing;
+        }
+        still.extend(broken.into_iter().skip(answered));
+        broken = still;
+        if fixing.is_err() {
             break;
         }
-        for ((index, _), card) in broken.iter().zip(fixed) {
-            cards[*index] = card;
-        }
     }
-    Ok(cards)
+    for (card, _) in broken {
+        emit(card);
+    }
+    Ok(())
 }
 
 async fn blocking<T: Send + 'static>(
@@ -410,12 +477,27 @@ async fn blocking<T: Send + 'static>(
 }
 
 #[tauri::command]
-pub async fn ai_draft(text: String, preamble: String) -> Result<Vec<Draft>, String> {
-    blocking(move || drafts(&DRAFT.replace("{text}", &clip(&text)), false, &preamble)).await
+pub async fn ai_draft(app: AppHandle, text: String, preamble: String) -> Result<(), String> {
+    blocking(move || {
+        drafts(
+            &DRAFT.replace("{text}", &clip(&text)),
+            false,
+            &preamble,
+            &mut |card| {
+                let _ = app.emit("ai-card", card);
+            },
+        )
+    })
+    .await
 }
 
 #[tauri::command]
-pub async fn ai_split(front: String, back: String, preamble: String) -> Result<Vec<Draft>, String> {
+pub async fn ai_split(
+    app: AppHandle,
+    front: String,
+    back: String,
+    preamble: String,
+) -> Result<(), String> {
     blocking(move || {
         drafts(
             &SPLIT
@@ -423,6 +505,9 @@ pub async fn ai_split(front: String, back: String, preamble: String) -> Result<V
                 .replace("{back}", &clip(&back)),
             false,
             &preamble,
+            &mut |card| {
+                let _ = app.emit("ai-card", card);
+            },
         )
     })
     .await
@@ -484,8 +569,11 @@ pub fn ai_pdf(app: AppHandle, path: String, preamble: String) {
                 .replace("{page}", &(index + 1).to_string())
                 .replace("{title}", &title)
                 .replace("{text}", &clip(page));
-            match drafts(&user, true, &preamble) {
-                Ok(cards) => report(index + 1, count, cards, None, false),
+            let drafted = drafts(&user, true, &preamble, &mut |card| {
+                report(index + 1, count, vec![card], None, false)
+            });
+            match drafted {
+                Ok(()) => report(index + 1, count, vec![], None, false),
                 Err(error) if CANCEL.load(Ordering::SeqCst) => {
                     return report(index, count, vec![], Some(error), true)
                 }

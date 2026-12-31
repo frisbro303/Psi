@@ -189,9 +189,10 @@ export function setupTauri(app) {
   invoke("ai_status").then(sendStatus);
   window.__TAURI__.event.listen("ai-pdf", ({ payload }) => app.ports.aiPageDraftedPort.send(payload));
 
+  window.__TAURI__.event.listen("ai-card", ({ payload }) => app.ports.aiDraftedPort.send({ card: payload }));
   const drafted = (promise) =>
     promise
-      .then((cards) => app.ports.aiDraftedPort.send({ cards }))
+      .then(() => app.ports.aiDraftedPort.send({ done: true }))
       .catch((error) => app.ports.aiDraftedPort.send({ error: String(error) }));
 
   app.ports.aiDraftPort.subscribe(({ text, preamble }) => drafted(invoke("ai_draft", { text, preamble })));
