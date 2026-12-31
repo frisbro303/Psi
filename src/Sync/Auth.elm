@@ -495,6 +495,7 @@ verifyForm model =
             , button [ class "button-primary", type_ "submit" ] [ text "Verify" ]
             ]
         , button [ class "auth-switch", onClick ResendClicked ] [ text "Resend code" ]
+        , button [ class "auth-switch", onClick BackToLoginClicked ] [ text "Back to log in" ]
         ]
 
 
