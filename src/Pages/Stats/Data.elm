@@ -14,6 +14,7 @@ module Pages.Stats.Data exposing
 
 import Date exposing (Date)
 import Deck exposing (Deck)
+import Deck.Card as Card
 import Deck.FSRS as FSRS exposing (Rating(..))
 import Dict exposing (Dict)
 import Ops.Op exposing (OpKind(..))
@@ -38,22 +39,22 @@ summarize dailyNewLimit now opsLog deck =
         cards =
             Deck.toList deck
 
-        ( notYetGraduated, reviewedCards ) =
+        ( newCards, reviewedCards ) =
             List.partition (\card -> FSRS.isNew card.fsrs) cards
 
-        introduced =
-            Deck.introducedCardIds opsLog
+        learningCards =
+            List.filter Card.isLearning cards
 
-        ( learningCards, newCards ) =
-            List.partition (Deck.isIntroduced introduced) notYetGraduated
+        newLeftToday =
+            max 0 (dailyNewLimit - Deck.newCardsToday now opsLog)
 
-        allowNewIntroductions =
-            Deck.newCardsToday now opsLog < dailyNewLimit
-
-        dueCards =
+        ( dueNew, dueSeen ) =
             cards
-                |> List.filter (\card -> Time.posixToMillis card.fsrs.due <= Time.posixToMillis now)
-                |> List.filter (\card -> allowNewIntroductions || Deck.isIntroduced introduced card)
+                |> List.filter (Card.isDue now)
+                |> List.partition (\card -> FSRS.isNew card.fsrs)
+
+        dueCount =
+            List.length dueSeen + min newLeftToday (List.length dueNew)
 
         retainedPercent =
             case reviewedCards of
@@ -76,7 +77,7 @@ summarize dailyNewLimit now opsLog deck =
                         )
     in
     { total = List.length cards
-    , due = List.length dueCards
+    , due = dueCount
     , learning = List.length learningCards
     , new = List.length newCards
     , dailyStreak = dailyStreak now opsLog
