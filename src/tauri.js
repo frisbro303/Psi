@@ -139,6 +139,11 @@ export function setupTauri(app) {
     await window.__TAURI__.core.invoke("db_clear_ops");
   });
 
+  app.ports.setZoomPort.subscribe(async (scale) => {
+    await window.__TAURI__.core.invoke("set_zoom", { scale });
+    app.ports.zoomAppliedPort.send(null);
+  });
+
   app.ports.setThemePort.subscribe((theme) => {
     document.documentElement.setAttribute("data-theme", theme);
   });

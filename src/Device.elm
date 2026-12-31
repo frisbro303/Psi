@@ -10,6 +10,7 @@ import Theme exposing (Theme)
 type alias Device =
     { theme : Theme
     , preamble : Maybe String
+    , zoom : Float
     , before : Settings.Settings
     }
 
@@ -18,6 +19,7 @@ default : Device
 default =
     { theme = Theme.System
     , preamble = Nothing
+    , zoom = 1
     , before = Settings.default
     }
 
@@ -37,6 +39,7 @@ save device =
     Store.set key
         (Encode.object
             ([ ( "theme", Encode.string (Theme.toString device.theme) )
+             , ( "zoom", Encode.float device.zoom )
              , ( "retentionPercent", Encode.int device.before.retentionPercent )
              , ( "dailyNewLimit", Encode.int device.before.dailyNewLimit )
              , ( "deferDays", Encode.int device.before.deferDays )
@@ -67,15 +70,17 @@ decoder =
         field name fieldDecoder fallback =
             Decode.maybe (Decode.field name fieldDecoder) |> Decode.map (Maybe.withDefault fallback)
     in
-    Decode.map5
-        (\theme preamble retentionPercent dailyNewLimit deferDays ->
+    Decode.map6
+        (\theme preamble zoom retentionPercent dailyNewLimit deferDays ->
             { theme = Theme.fromString theme
             , preamble = preamble
+            , zoom = zoom
             , before = { retentionPercent = retentionPercent, dailyNewLimit = dailyNewLimit, deferDays = deferDays }
             }
         )
         (field "theme" Decode.string "system")
         (Decode.maybe (Decode.field "preamble" Decode.string))
+        (field "zoom" Decode.float 1)
         (field "retentionPercent" Decode.int Settings.default.retentionPercent)
         (field "dailyNewLimit" Decode.int Settings.default.dailyNewLimit)
         (field "deferDays" Decode.int Settings.default.deferDays)

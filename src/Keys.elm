@@ -5,6 +5,7 @@ import List.Extra
 import Page exposing (Page)
 import Pages.Add as Add
 import Pages.Review as Review
+import Zoom
 import Deck.FSRS exposing (Rating(..))
 
 
@@ -20,6 +21,7 @@ type Action
     | Toggle Page
     | ToReview Review.Msg
     | ToAdd Add.Msg
+    | Zoomed (Float -> Float)
 
 
 decoder : Decode.Decoder Key
@@ -39,7 +41,16 @@ decoder =
 
 action : Page -> Bool -> Key -> Action
 action page revealed event =
-    if event.isTextInput then
+    if event.meta && (event.key == "=" || event.key == "+") then
+        Zoomed Zoom.closer
+
+    else if event.meta && event.key == "-" then
+        Zoomed Zoom.further
+
+    else if event.meta && event.key == "0" then
+        Zoomed Zoom.reset
+
+    else if event.isTextInput then
         NoAction
 
     else if event.meta then

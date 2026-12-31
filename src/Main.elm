@@ -28,6 +28,7 @@ import Sync.SessionLifecycle as SessionLifecycle
 import Task
 import Theme
 import Time
+import Zoom
 
 
 type alias Model =
@@ -61,6 +62,7 @@ type Msg
     | ExportDataClicked
     | ImportDataClicked
     | GotImportedJson String
+    | ZoomApplied
 
 
 main : Program () Model Msg
@@ -173,7 +175,7 @@ update msg model =
                         ( refreshed, refreshCmd ) =
                             refresh { model | device = device }
                     in
-                    ( refreshed, Cmd.batch [ Theme.setTheme device.theme, refreshCmd ] )
+                    ( refreshed, Cmd.batch [ Theme.setTheme device.theme, Zoom.set device.zoom, refreshCmd ] )
 
                 ( Nothing, Nothing ) ->
                     ( model, Cmd.none )
@@ -246,6 +248,23 @@ update msg model =
 
                 Keys.ToAdd addMsg ->
                     updateAdd addMsg model
+
+                Keys.Zoomed change ->
+                    let
+                        device =
+                            model.device
+
+                        zoomed =
+                            { device | zoom = change device.zoom }
+                    in
+                    if zoomed.zoom == device.zoom then
+                        ( model, Cmd.none )
+
+                    else
+                        ( { model | device = zoomed }, Cmd.batch [ Device.save zoomed, Zoom.set zoomed.zoom ] )
+
+        ZoomApplied ->
+            toEditors Add.themeChanged Review.themeChanged model
 
         ExportDataClicked ->
             ( model, Data.exportData (Encode.list Op.encoder (OpsLog.toList model.localOps)) )
@@ -540,5 +559,6 @@ subscriptions model =
         , Sub.map ReviewMsg (Review.subscriptions model.review)
         , Sub.map SettingsMsg (Settings.subscriptions model.settings)
         , Data.importLoaded GotImportedJson
+        , Zoom.applied ZoomApplied
         , Browser.Events.onKeyDown (Decode.map KeyPressed Keys.decoder)
         ]
