@@ -41,7 +41,7 @@ card2 =
 
 createCard : Int -> UUID -> Op
 createCard millis id =
-    op millis millis (CreateCard { id = id, front = "front", back = "back" })
+    op millis millis (CreateCard { id = id, front = "front", back = "back", source = Nothing })
 
 
 suite : Test
@@ -115,7 +115,7 @@ suite =
                         Deck.introducedCardIds opsLog
 
                     asCard id =
-                        { id = id, front = "", back = "", fsrs = FSRS.initialState now, steps = Nothing }
+                        { id = id, front = "", back = "", fsrs = FSRS.initialState now, steps = Nothing, source = Nothing }
                 in
                 ( Deck.isIntroduced introduced (asCard card1), Deck.isIntroduced introduced (asCard card2) )
                     |> Expect.equal ( False, True )
