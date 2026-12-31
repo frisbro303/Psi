@@ -21,6 +21,7 @@ type alias Model =
     , noteDrag : Maybe { startY : Float, startHeight : Float }
     , job : Maybe Job
     , shown : List Proposal
+    , resolved : Int
     , waiting : List Pending
     , nextKey : Int
     , splitting : Maybe Origin
@@ -73,6 +74,7 @@ init preamble images =
     , noteDrag = Nothing
     , job = Nothing
     , shown = []
+    , resolved = 0
     , waiting = []
     , nextKey = 0
     , splitting = Nothing
@@ -128,7 +130,7 @@ split card model =
         ( { model | error = Just "Wait for the current drafting to finish, or stop it." }, Cmd.none )
 
     else
-        ( { model | job = Just Splitting, splitting = Just { id = card.id, source = card.source }, error = Nothing }
+        ( { model | resolved = freshCount model, job = Just Splitting, splitting = Just { id = card.id, source = card.source }, error = Nothing }
         , Ai.split model.preamble card
         )
 
@@ -161,7 +163,7 @@ update msg model =
                 ( model, Cmd.none, Records [] )
 
             else
-                ( { model | job = Just Drafting, error = Nothing }, Ai.draft model.preamble model.note, Records [] )
+                ( { model | resolved = freshCount model, job = Just Drafting, error = Nothing }, Ai.draft model.preamble model.note, Records [] )
 
         Drafted (Ai.Card d) ->
             let
@@ -206,7 +208,7 @@ update msg model =
                 ( { model | error = Just "Wait for the current drafting to finish, or stop it." }, Cmd.none, Records [] )
 
             else
-                ( { model | job = Just (Reading { name = fileName path, page = 0, pages = 0, failed = 0 }), error = Nothing }
+                ( { model | resolved = freshCount model, job = Just (Reading { name = fileName path, page = 0, pages = 0, failed = 0 }), error = Nothing }
                 , Ai.readPdf model.preamble path
                 , Records []
                 )
@@ -288,6 +290,15 @@ update msg model =
             allEditors (Editor.preambleChanged preamble) { model | preamble = preamble }
 
 
+freshCount : Model -> Int
+freshCount model =
+    if List.isEmpty model.shown && List.isEmpty model.waiting then
+        0
+
+    else
+        model.resolved
+
+
 noRecords : ( Model, Cmd Msg ) -> ( Model, Cmd Msg, OutMsg )
 noRecords ( model, cmd ) =
     ( model, cmd, Records [] )
@@ -364,7 +375,7 @@ resolve accept key model =
                         []
 
                 ( afterSplits, deletions ) =
-                    settleSplits accepted (List.filterMap identity [ card.origin ]) { model | shown = List.filter (\p -> p.key /= key) model.shown }
+                    settleSplits accepted (List.filterMap identity [ card.origin ]) { model | shown = List.filter (\p -> p.key /= key) model.shown, resolved = model.resolved + 1 }
 
                 ( filled, cmd ) =
                     fill afterSplits []
@@ -597,31 +608,29 @@ jobView job =
 proposalsView : Model -> List (Html Msg)
 proposalsView model =
     let
-        count =
-            List.length model.shown + List.length model.waiting
+        total =
+            model.resolved + List.length model.shown + List.length model.waiting
+
+        counter =
+            "Card "
+                ++ String.fromInt (model.resolved + 1)
+                ++ " of "
+                ++ String.fromInt total
+                ++ (if model.job == Nothing then
+                        ""
+
+                    else
+                        " so far"
+                   )
     in
-    if count == 0 then
-        []
-
-    else
-        div [ class "drafts-summary" ]
-            [ span []
-                [ text
-                    (if count == 1 then
-                        "1 card to go"
-
-                     else
-                        String.fromInt count ++ " cards to go"
-                    )
-                ]
-            ]
-            :: List.map proposalView model.shown
+    List.map (proposalView counter) model.shown
 
 
-proposalView : Proposal -> Html Msg
-proposalView proposal =
+proposalView : String -> Proposal -> Html Msg
+proposalView counter proposal =
     div [ class "draft-proposal" ]
-        [ Html.map (FrontMsg proposal.key) (Editor.view proposal.front)
+        [ p [ class "drafts-counter" ] [ text counter ]
+        , Html.map (FrontMsg proposal.key) (Editor.view proposal.front)
         , hr [ class "review-divider" ] []
         , Html.map (BackMsg proposal.key) (Editor.view proposal.back)
         , case proposal.source of
