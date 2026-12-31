@@ -507,30 +507,35 @@ view model =
     div [ class "review-card-area drafts" ]
         ([ h3 [ class "drafts-heading" ] [ text "Draft with AI" ]
          , statusView model.status
-         , div [ class "drafts-note-wrap", style "height" (String.fromFloat model.noteHeight ++ "px") ]
-            [ textarea
-                [ class "drafts-note"
-                , placeholder "Paste a passage or write a rough note, or drop a PDF here."
-                , value model.note
-                , onInput NoteChanged
+         , if composing model then
+            div [ class "drafts-compose" ]
+                [ div [ class "drafts-note-wrap", style "height" (String.fromFloat model.noteHeight ++ "px") ]
+                    [ textarea
+                        [ class "drafts-note"
+                        , placeholder "Paste a passage or write a rough note, or drop a PDF here."
+                        , value model.note
+                        , onInput NoteChanged
+                        ]
+                        []
+                    , div
+                        [ class "note-editor-resize-handle"
+                        , preventDefaultOn "mousedown"
+                            (Decode.map (\clientY -> ( NoteHandlePressed clientY, True )) (Decode.field "clientY" Decode.float))
+                        ]
+                        []
+                    ]
+                , div [ class "review-actions" ]
+                    [ button
+                        [ class "button-primary"
+                        , onClick DraftClicked
+                        , disabled (model.status /= Ai.Ready || String.trim model.note == "")
+                        ]
+                        [ text "Draft cards" ]
+                    ]
                 ]
-                []
-            , div
-                [ class "note-editor-resize-handle"
-                , preventDefaultOn "mousedown"
-                    (Decode.map (\clientY -> ( NoteHandlePressed clientY, True )) (Decode.field "clientY" Decode.float))
-                ]
-                []
-            ]
-         , div [ class "review-actions" ]
-            (button
-                [ class "button-primary"
-                , onClick DraftClicked
-                , disabled (model.status /= Ai.Ready || model.job /= Nothing || String.trim model.note == "")
-                ]
-                [ text "Draft cards" ]
-                :: jobView model.job
-            )
+
+           else
+            div [ class "review-actions" ] (jobView model.job)
          , case model.error of
             Just error ->
                 p [ class "note-editor-error" ] [ text error ]
@@ -540,6 +545,11 @@ view model =
          ]
             ++ proposalsView model
         )
+
+
+composing : Model -> Bool
+composing model =
+    model.job == Nothing && List.isEmpty model.shown && List.isEmpty model.waiting
 
 
 statusView : Ai.ModelStatus -> Html Msg
