@@ -6,12 +6,12 @@ import Json.Decode as Decode
 
 url : String
 url =
-    "https://vnezfrcvmwwbyazzodxu.supabase.co"
+    "https://lskxlurwqzhqghqialtd.supabase.co"
 
 
 anonKey : String
 anonKey =
-    "sb_publishable_petq_FM4tgLWba5UGtQYcQ_t5e8PeQV"
+    "sb_publishable_lvqsClFM3fEDmSAqc9nQpA_N-DS037v"
 
 
 request : { method : String, path : String, accessToken : Maybe String, headers : List Http.Header, body : Http.Body, expect : Http.Expect msg } -> Cmd msg
