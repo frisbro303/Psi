@@ -314,11 +314,21 @@ fn import_tau(file: &str) -> Result<String, String> {
         }
     }
 
+    let first_review = live
+        .values()
+        .flat_map(|card| card.2.iter().map(|(t, _)| *t))
+        .min()
+        .unwrap_or_else(now);
     let mut hashes = HashMap::new();
     let mut ops = Vec::new();
     let mut reviews = 0;
-    for tau_id in &order {
-        let (t, add, card_reviews) = &live[tau_id];
+    for (k, tau_id) in order.iter().enumerate() {
+        let (tau_t, add, card_reviews) = &live[tau_id];
+        let t = &if *tau_t > 0 {
+            *tau_t
+        } else {
+            first_review - (order.len() - k) as i64 * 1000
+        };
         let id = card_id(tau_id);
         let source = add
             .get("source")
@@ -334,7 +344,7 @@ fn import_tau(file: &str) -> Result<String, String> {
                 )
             });
         ops.push((
-            op_id(format!("{tau_id}:add:{t}")),
+            op_id(format!("{tau_id}:add:{tau_t}")),
             *t,
             create(
                 &id,
