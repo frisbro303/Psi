@@ -2,6 +2,8 @@ module Pages.Stats.Charts exposing
     ( viewForecastChart
     , viewHistoryChart
     , viewHistoryLegend
+    , viewProjectionChart
+    , viewProjectionLegend
     , viewRecallChart
     , viewRetentionDonut
     , viewRetentionLegend
@@ -10,7 +12,7 @@ module Pages.Stats.Charts exposing
 import Date exposing (Date)
 import Html exposing (Html, span, text)
 import Html.Attributes exposing (class)
-import Pages.Stats.Data exposing (DayCounts, Forecast, History, RatingTotals, Recall)
+import Pages.Stats.Data exposing (DayCounts, Forecast, History, Projection, RatingTotals, Recall)
 import Svg
 import Svg.Attributes as SA
 
@@ -228,6 +230,129 @@ viewForecastChart fc =
         , SA.viewBox ("0 0 " ++ numAttr chartWidth ++ " " ++ numAttr chartHeight)
         ]
         (bars ++ labels)
+
+
+projectionSegments : List ( { new : Float, review : Float } -> Float, String, String )
+projectionSegments =
+    [ ( .new, "projection-bar-new", "New" )
+    , ( .review, "projection-bar-review", "Reviews" )
+    ]
+
+
+viewProjectionChart : Projection -> Html msg
+viewProjectionChart days =
+    let
+        chartWidth =
+            600
+
+        chartHeight =
+            140
+
+        plotHeight =
+            chartHeight - 16
+
+        n =
+            List.length days
+
+        slot =
+            chartWidth / toFloat (max 1 n)
+
+        barGap =
+            min 2 (slot * 0.2)
+
+        barWidth =
+            max 0.5 (slot - barGap)
+
+        maxTotal =
+            days
+                |> List.map (\d -> d.new + d.review)
+                |> List.maximum
+                |> Maybe.withDefault 0
+                |> max 1
+
+        labelEvery =
+            max 1 (ceiling (toFloat n / 6))
+
+        tip day =
+            formatMonthDay day.date
+                ++ ": about "
+                ++ String.fromInt (round day.review)
+                ++ " reviews and "
+                ++ String.fromInt (round day.new)
+                ++ " new"
+
+        barsFor i day =
+            let
+                x =
+                    toFloat i * (barWidth + barGap)
+
+                place ( getter, cls, _ ) ( yTop, acc ) =
+                    let
+                        amount =
+                            getter { new = day.new, review = day.review }
+                    in
+                    if amount <= 0 then
+                        ( yTop, acc )
+
+                    else
+                        let
+                            segHeight =
+                                (amount / maxTotal) * plotHeight
+
+                            newY =
+                                yTop - segHeight
+                        in
+                        ( newY
+                        , Svg.rect
+                            [ SA.class cls
+                            , SA.x (numAttr x)
+                            , SA.y (numAttr newY)
+                            , SA.width (numAttr barWidth)
+                            , SA.height (numAttr segHeight)
+                            ]
+                            [ Svg.title [] [ text (tip day) ] ]
+                            :: acc
+                        )
+            in
+            Tuple.second (List.foldl place ( plotHeight, [] ) projectionSegments)
+
+        bars =
+            List.indexedMap barsFor days |> List.concat
+
+        labels =
+            days
+                |> List.indexedMap Tuple.pair
+                |> List.filter (\( i, _ ) -> modBy labelEvery i == 0)
+                |> List.map
+                    (\( i, day ) ->
+                        Svg.text_
+                            [ SA.class "hist-axis-label"
+                            , SA.x (numAttr (toFloat i * (barWidth + barGap) + barWidth / 2))
+                            , SA.y (numAttr (chartHeight - 3))
+                            , SA.textAnchor "middle"
+                            ]
+                            [ text (formatMonthDay day.date) ]
+                    )
+    in
+    Svg.svg
+        [ SA.class "history-chart"
+        , SA.viewBox ("0 0 " ++ numAttr chartWidth ++ " " ++ numAttr chartHeight)
+        ]
+        (bars ++ labels)
+
+
+viewProjectionLegend : Html msg
+viewProjectionLegend =
+    Html.div [ class "history-legend" ]
+        (List.map
+            (\( _, cls, label ) ->
+                span [ class "history-legend-item" ]
+                    [ span [ class ("history-swatch " ++ cls) ] []
+                    , span [] [ text label ]
+                    ]
+            )
+            projectionSegments
+        )
 
 
 viewRecallChart : Recall -> Html msg

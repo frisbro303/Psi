@@ -1,4 +1,4 @@
-module Deck exposing (Deck, fromOpsLog, introducedCardIds, isIntroduced, learningLater, newCardsToday, nextDue, toList)
+module Deck exposing (Deck, applyOp, emptyDeck, fromOpsLog, getCard, introducedCardIds, isIntroduced, learningLater, newCardsToday, nextDue, toList)
 
 import Deck.Card as Card
 import Deck.FSRS as FSRS

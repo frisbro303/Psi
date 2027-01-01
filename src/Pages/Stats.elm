@@ -7,7 +7,7 @@ import Html exposing (Html, div, h3, option, p, select, text)
 import Html.Attributes exposing (class, selected, value)
 import Html.Events exposing (onInput)
 import Pages.Stats.Charts as Charts
-import Pages.Stats.Data as Data exposing (Forecast, History, Recall, Summary)
+import Pages.Stats.Data as Data exposing (Forecast, History, Projection, Recall, Summary)
 import Task
 import Time
 
@@ -23,6 +23,8 @@ type alias LoadedState =
     , history : History
     , forecastDays : Int
     , forecast : Forecast
+    , projectionDays : Int
+    , projection : Projection
     , recallDays : Int
     , recall : Recall
     }
@@ -35,6 +37,11 @@ defaultHistoryDays =
 
 defaultRecallDays : Int
 defaultRecallDays =
+    90
+
+
+defaultProjectionDays : Int
+defaultProjectionDays =
     90
 
 
@@ -61,6 +68,8 @@ type Msg
     | RecallDaysChanged Int
     | GotTimeForRecall Int Time.Posix
     | GotTimeForForecast Int Time.Posix
+    | ProjectionDaysChanged Int
+    | GotTimeForProjection Int Time.Posix
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg )
@@ -71,6 +80,9 @@ update context msg model =
 
         deck () =
             Deck.fromOpsLog context.zone (Settings.desiredRetention context.settings) opsLog
+
+        projectionFor days now =
+            Data.projection context.zone (Settings.desiredRetention context.settings) context.settings.dailyNewLimit days now opsLog (deck ())
 
         recallFor days now =
             Data.recall context.zone (Settings.desiredRetention context.settings) context.settings.dailyNewLimit days now opsLog (deck ())
@@ -83,6 +95,8 @@ update context msg model =
                 , history = Data.history context.zone now defaultHistoryDays opsLog
                 , forecastDays = defaultForecastDays
                 , forecast = Data.forecast context.zone defaultForecastDays now opsLog (deck ())
+                , projectionDays = defaultProjectionDays
+                , projection = projectionFor defaultProjectionDays now
                 , recallDays = defaultRecallDays
                 , recall = recallFor defaultRecallDays now
                 }
@@ -107,6 +121,17 @@ update context msg model =
             case model of
                 Loaded state ->
                     ( Loaded { state | recallDays = days, recall = recallFor days now }, Cmd.none )
+
+                Loading ->
+                    ( model, Cmd.none )
+
+        ProjectionDaysChanged days ->
+            ( model, Task.perform (GotTimeForProjection days) Time.now )
+
+        GotTimeForProjection days now ->
+            case model of
+                Loaded state ->
+                    ( Loaded { state | projectionDays = days, projection = projectionFor days now }, Cmd.none )
 
                 Loading ->
                     ( model, Cmd.none )
@@ -158,6 +183,14 @@ view model =
                     ]
                 , div [ class "history-card" ]
                     [ Charts.viewForecastChart state.forecast ]
+                , div [ class "history-heading-row" ]
+                    [ h3 [ class "history-heading" ] [ text "Workload projection" ]
+                    , daysSelect "Next" ProjectionDaysChanged state.projectionDays
+                    ]
+                , div [ class "history-card" ]
+                    [ Charts.viewProjectionChart state.projection
+                    , Charts.viewProjectionLegend
+                    ]
                 , div [ class "history-heading-row" ]
                     [ h3 [ class "history-heading" ] [ text "Recall" ]
                     , daysSelect "Next" RecallDaysChanged state.recallDays
