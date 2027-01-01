@@ -1096,7 +1096,7 @@ button:focus-visible .btn-hint {
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]):not([data-theme="dark"]) {
+  :root:not([data-theme="light"]):not([data-theme="dark"]):not([data-theme="live"]) {
     --bg: #1e1f22;
     --sidebar-bg: #202225;
     --ink: #e8e9ec;
