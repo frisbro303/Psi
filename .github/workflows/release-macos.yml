@@ -9,16 +9,9 @@ name: Release macOS
 #   APPLE_TEAM_ID                  - Developer team ID (U9379CAYS9)
 
 on:
-  release:
-    types: [published]
   push:
     tags:
       - "v*"
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: "Release tag (e.g. v0.1.0)"
-        required: true
 
 permissions:
   contents: write
@@ -26,11 +19,18 @@ permissions:
 jobs:
   build:
     runs-on: macos-latest
-    strategy:
-      matrix:
-        target: [aarch64-apple-darwin, x86_64-apple-darwin]
+    env:
+      TARGET: aarch64-apple-darwin
     steps:
       - uses: actions/checkout@v4
+
+      - name: Check the tag matches the app version
+        run: |
+          VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          if [ "${GITHUB_REF_NAME}" != "v${VERSION}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} doesn't match version ${VERSION} in src-tauri/tauri.conf.json"
+            exit 1
+          fi
 
       - uses: actions/setup-node@v4
         with:
@@ -39,21 +39,21 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: ${{ env.TARGET }}
 
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          key: ${{ matrix.target }}
+          key: ${{ env.TARGET }}
 
       - run: npm ci
 
       - uses: actions/cache@v4
         with:
           path: ~/.elm
-          key: ${{ runner.os }}-${{ matrix.target }}-elm-${{ hashFiles('elm.json', 'review/elm.json') }}
+          key: ${{ runner.os }}-elm-${{ hashFiles('elm.json', 'review/elm.json') }}
           restore-keys: |
-            ${{ runner.os }}-${{ matrix.target }}-elm-
+            ${{ runner.os }}-elm-
 
       - name: Import signing certificate
         env:
@@ -94,14 +94,12 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: npx tauri build --target ${{ matrix.target }}
+        run: npx tauri build --target ${{ env.TARGET }} --bundles dmg
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Psi-macOS-${{ matrix.target }}
-          path: |
-            src-tauri/target/${{ matrix.target }}/release/bundle/macos/*.app
-            src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
+          name: Psi-macOS
+          path: src-tauri/target/${{ env.TARGET }}/release/bundle/dmg/*.dmg
 
   release:
     needs: build
@@ -111,28 +109,12 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: Psi-macOS-*
+          name: Psi-macOS
           path: artifacts
-          merge-multiple: true
-
-      - name: Determine release tag
-        id: release
-        run: |
-          case "${{ github.event_name }}" in
-            release)
-              echo "tag=${{ github.event.release.tag_name }}" >> "$GITHUB_OUTPUT"
-              ;;
-            workflow_dispatch)
-              echo "tag=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
-              ;;
-            *)
-              echo "tag=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
-              ;;
-          esac
 
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.release.outputs.tag }}
-          name: ${{ github.event_name != 'release' && format('Psi {0}', steps.release.outputs.tag) || '' }}
-          generate_release_notes: ${{ github.event_name != 'release' }}
-          files: artifacts/**/*.dmg
+          tag_name: ${{ github.ref_name }}
+          name: Psi ${{ github.ref_name }}
+          generate_release_notes: true
+          files: artifacts/*.dmg
