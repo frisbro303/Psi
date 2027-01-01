@@ -1354,7 +1354,7 @@ button:focus-visible .btn-hint {
   left: 0;
   right: 0;
   bottom: 0;
-  height: 60px;
+  height: 96px;
   pointer-events: none;
   overflow: hidden;
   z-index: 0;
@@ -1362,141 +1362,242 @@ button:focus-visible .btn-hint {
 
 .cat-walker {
   position: absolute;
-  bottom: 2px;
-  width: 96px;
-  height: 58px;
-  animation: cat-stroll 26s linear infinite;
+  bottom: 6px;
+  width: 132px;
+  height: 84px;
+  animation: cat-patrol 44s linear infinite;
 }
 
 .cat {
   width: 100%;
   height: 100%;
   display: block;
-  overflow: visible;
 }
 
-.cat-fur,
-.cat-leg {
-  fill: #141014;
+.cat-outline {
+  fill: #07050a;
 }
 
-.cat-tail {
-  fill: none;
-  stroke: #141014;
-  stroke-width: 5;
-  stroke-linecap: round;
-  transform-origin: 24px 34px;
-  animation: cat-tail 2.4s ease-in-out infinite;
+.cat-fur {
+  fill: #221c27;
+}
+
+.cat-shine {
+  fill: #3a3044;
+}
+
+.cat-far {
+  fill: #15111a;
+}
+
+.cat-eye {
+  fill: #f5c542;
 }
 
 .cat-ear {
   fill: #f4a6c1;
 }
 
-.cat-eye {
-  fill: #c8e05a;
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: cat-blink 5s infinite;
+.cat-white {
+  fill: #f6eef2;
 }
 
-.cat-nose {
-  fill: #f4a6c1;
+.cat-white-shade {
+  fill: #d8c9d1;
 }
 
-.cat-whisker {
-  stroke: #6e5a64;
-  stroke-width: 0.6;
+.cat-walking {
+  animation: cat-walking 44s step-end infinite;
 }
 
-.cat-head {
-  animation: cat-bob 0.6s ease-in-out infinite;
+.cat-sitting {
+  opacity: 0;
+  animation: cat-sitting 44s step-end infinite;
 }
 
-.cat-leg {
-  transform-box: fill-box;
-  transform-origin: 50% 0;
+.cat-step {
+  opacity: 0;
+  animation: cat-step 0.72s step-end infinite;
 }
 
-.cat-leg-a {
-  animation: cat-step 0.6s ease-in-out infinite;
+.cat-step-1 {
+  animation-delay: -0.6s;
 }
 
-.cat-leg-b {
-  animation: cat-step 0.6s ease-in-out infinite reverse;
+.cat-step-2 {
+  animation-delay: -0.48s;
 }
 
-@keyframes cat-stroll {
+.cat-step-3 {
+  animation-delay: -0.36s;
+}
+
+.cat-step-4 {
+  animation-delay: -0.24s;
+}
+
+.cat-step-5 {
+  animation-delay: -0.12s;
+}
+
+.cat-pose {
+  opacity: 0;
+}
+
+.cat-pose-0 {
+  animation: cat-pose-rest 5s step-end infinite;
+}
+
+.cat-pose-1 {
+  animation: cat-pose-flick 5s step-end infinite;
+}
+
+.cat-pose-2 {
+  animation: cat-pose-blink 5s step-end infinite;
+}
+
+@keyframes cat-patrol {
   0% {
-    left: -100px;
+    left: calc(15% - 66px);
     transform: scaleX(1);
   }
-  47% {
-    left: calc(100% + 4px);
+  30% {
+    left: calc(70% - 66px);
+    transform: scaleX(1);
+  }
+  49.9% {
+    left: calc(70% - 66px);
     transform: scaleX(1);
   }
   50% {
-    left: calc(100% + 4px);
+    left: calc(70% - 66px);
     transform: scaleX(-1);
   }
-  97% {
-    left: -100px;
+  80% {
+    left: calc(15% - 66px);
+    transform: scaleX(-1);
+  }
+  99.9% {
+    left: calc(15% - 66px);
     transform: scaleX(-1);
   }
   100% {
-    left: -100px;
+    left: calc(15% - 66px);
     transform: scaleX(1);
+  }
+}
+
+@keyframes cat-walking {
+  0% {
+    opacity: 1;
+  }
+  30% {
+    opacity: 0;
+  }
+  50% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 0;
+  }
+}
+
+@keyframes cat-sitting {
+  0% {
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0;
+  }
+  80% {
+    opacity: 1;
   }
 }
 
 @keyframes cat-step {
-  0%,
-  100% {
-    transform: rotate(18deg);
+  0% {
+    opacity: 1;
   }
-  50% {
-    transform: rotate(-18deg);
-  }
-}
-
-@keyframes cat-tail {
-  0%,
-  100% {
-    transform: rotate(-8deg);
-  }
-  50% {
-    transform: rotate(10deg);
+  16.667% {
+    opacity: 0;
   }
 }
 
-@keyframes cat-bob {
-  0%,
-  100% {
-    transform: translateY(0);
+@keyframes cat-pose-rest {
+  0% {
+    opacity: 1;
   }
-  50% {
-    transform: translateY(1px);
+  40% {
+    opacity: 0;
+  }
+  48% {
+    opacity: 1;
+  }
+  56% {
+    opacity: 0;
+  }
+  64% {
+    opacity: 1;
+  }
+  86% {
+    opacity: 0;
+  }
+  90% {
+    opacity: 1;
   }
 }
 
-@keyframes cat-blink {
-  0%,
-  94%,
-  100% {
-    transform: scaleY(1);
+@keyframes cat-pose-flick {
+  0% {
+    opacity: 0;
   }
-  97% {
-    transform: scaleY(0.1);
+  40% {
+    opacity: 1;
+  }
+  48% {
+    opacity: 0;
+  }
+  56% {
+    opacity: 1;
+  }
+  64% {
+    opacity: 0;
+  }
+}
+
+@keyframes cat-pose-blink {
+  0% {
+    opacity: 0;
+  }
+  86% {
+    opacity: 1;
+  }
+  90% {
+    opacity: 0;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .cat-walker,
-  .cat-leg,
-  .cat-tail,
-  .cat-head,
-  .cat-eye {
+  .cat-walking,
+  .cat-sitting,
+  .cat-step,
+  .cat-pose-0,
+  .cat-pose-1,
+  .cat-pose-2 {
     animation: none;
+  }
+
+  .cat-walking {
+    opacity: 0;
+  }
+
+  .cat-sitting,
+  .cat-pose-0 {
+    opacity: 1;
   }
 
   .cat-walker {
