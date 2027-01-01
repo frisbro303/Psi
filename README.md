@@ -10,7 +10,7 @@ so your time stays focused on what matters: learning.
 
 ## Installation
 
-Download the latest macOS build from the [releases page](https://github.com/frisbro303/psi/releases/latest).
+Download the latest macOS build (Apple silicon, macOS 13 or later) from the [releases page](https://github.com/frisbro303/psi/releases/latest).
 
 Linux and Windows builds aren't set up yet, sorry. The app itself is cross-platform (it's Tauri), so building from source below should work fine in the meantime.
 
@@ -43,13 +43,13 @@ Psi has no deck browser and no separate edit mode: you review and edit in the sa
 - **Enter**: reveal the answer (without rating)
 - **1 / 2 / 3 / 4**: rate Again / Hard / Good / Easy, once revealed
 - **i** / **o**: edit the front / back of the current card (o only once revealed)
-- The **⋯** menu on a card lets you push it back to learning, defer it, or delete it
+- The **⋯** menu on a card lets you push it back to learning, defer it, split it into smaller cards, or delete it
 
 ### Adding cards
 
-Press **⌘1** (or click **+**) to add a card. Type Typst source for the front, press **Shift+Enter** to jump to the back, **Shift+Enter** again to submit. Both fields render a live preview as you type.
+Press **⌘1** (or click **+**) to add cards. Paste a passage or write a rough note and press **Draft cards**, or drop a PDF onto the page. A local AI model drafts cards from it and shows them one at a time as they're written: edit each one, then **Add** or **Discard** it. Cards drafted from a PDF keep the page they came from.
 
-Paste or drag-and-drop an image into either field, or right-click a field to pick a file; it's embedded with the card.
+The model runs on your machine; nothing is sent anywhere. It's downloaded on first launch (2.5 GB).
 
 ### Navigating
 
@@ -67,6 +67,7 @@ Paste or drag-and-drop an image into either field, or right-click a field to pic
 - **New cards per day**: cap on how many new (not-yet-reviewed) cards get introduced daily
 - **Defer by**: how many days the card menu's "Defer" action pushes a card out
 - **Theme**: System / Light / Dark
+- **AI model**: Qwen3 4B Instruct (default), Qwen3 4B Thinking, or Qwen3 8B (5 GB); each is downloaded when picked
 - **Preamble**: shared Typst setup applied to every card
 
 ### Syncing
@@ -78,4 +79,4 @@ Psi works fully offline with no account. Signing in (Account page) syncs your ca
 Settings → Data → **Export data** / **Import data**: a full JSON dump of your card history, importable on any device, with or without an account.
 
 ## License
-Psi is licensed under the GPL-3.0 license. See [LICENSE](LICENSE) for details.
+Psi is licensed under the GPL-3.0-or-later license. See [LICENSE](LICENSE) for details.
