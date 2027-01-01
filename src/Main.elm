@@ -77,7 +77,7 @@ type Msg
     | StorageErrorDismissed
 
 
-main : Program Int Model Msg
+main : Program { entropy : Int, offset : Int } Model Msg
 main =
     Browser.element
         { init = init
@@ -87,8 +87,8 @@ main =
         }
 
 
-init : Int -> ( Model, Cmd Msg )
-init entropy =
+init : { entropy : Int, offset : Int } -> ( Model, Cmd Msg )
+init flags =
     let
         ( localOpsModel, localOpsCmd ) =
             LocalOps.init
@@ -97,7 +97,7 @@ init entropy =
             Stats.init
 
         context =
-            Context.fromLog Device.default (LocalOps.log localOpsModel)
+            Context.fromLog (Time.customZone flags.offset []) Device.default (LocalOps.log localOpsModel)
     in
     ( { auth = Auth.init
       , accountSettings = AccountSettings.init
@@ -112,7 +112,7 @@ init entropy =
       , page = Page.Review
       , syncError = Nothing
       , storageError = Nothing
-      , seed = Random.initialSeed entropy
+      , seed = Random.initialSeed flags.entropy
       }
     , Cmd.batch
         [ Session.request
@@ -129,7 +129,7 @@ refresh : Model -> ( Model, Cmd Msg )
 refresh model =
     let
         context =
-            Context.fromLog model.device (LocalOps.log model.localOps)
+            Context.fromLog model.context.zone model.device (LocalOps.log model.localOps)
 
         refreshed =
             { model | context = context }

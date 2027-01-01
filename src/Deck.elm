@@ -25,11 +25,11 @@ toList (Deck { cards }) =
     Dict.values cards
 
 
-nextDue : Int -> Posix -> OpsLog -> Deck -> Maybe Card.Card
-nextDue dailyNewLimit now opsLog deck =
+nextDue : Time.Zone -> Int -> Posix -> OpsLog -> Deck -> Maybe Card.Card
+nextDue zone dailyNewLimit now opsLog deck =
     let
         allowNewIntroductions =
-            newCardsToday now opsLog < dailyNewLimit
+            newCardsToday zone now opsLog < dailyNewLimit
 
         introduced =
             introducedCardIds opsLog
@@ -90,11 +90,11 @@ isIntroduced introduced card =
     Set.member (UUID.toString card.id) introduced
 
 
-newCardsToday : Posix -> OpsLog -> Int
-newCardsToday now opsLog =
+newCardsToday : Time.Zone -> Posix -> OpsLog -> Int
+newCardsToday zone now opsLog =
     let
         today =
-            FSRS.dateOf now
+            FSRS.dateOf zone now
 
         firstReviewByCard =
             OpsLog.foldl
@@ -115,7 +115,7 @@ newCardsToday now opsLog =
     in
     firstReviewByCard
         |> Dict.values
-        |> List.filter (\t -> FSRS.dateOf t == today)
+        |> List.filter (\t -> FSRS.dateOf zone t == today)
         |> List.length
 
 
@@ -144,8 +144,8 @@ updateCard id transform deck =
             insertCard (transform card) deck
 
 
-applyOp : Float -> Op -> Deck -> Deck
-applyOp desiredRetention op deck =
+applyOp : Time.Zone -> Float -> Op -> Deck -> Deck
+applyOp zone desiredRetention op deck =
     case op.opKind of
         CreateCard { id, front, back, source } ->
             insertCard
@@ -162,7 +162,7 @@ applyOp desiredRetention op deck =
 
         ReviewCard { id, rating } ->
             updateCard id
-                (Card.review desiredRetention op.timeStamp rating)
+                (Card.review zone desiredRetention op.timeStamp rating)
                 deck
 
         ResetToLearning id ->
@@ -191,6 +191,6 @@ applyOp desiredRetention op deck =
             deck
 
 
-fromOpsLog : Float -> OpsLog -> Deck
-fromOpsLog desiredRetention opsLog =
-    OpsLog.foldl (applyOp desiredRetention) emptyDeck opsLog
+fromOpsLog : Time.Zone -> Float -> OpsLog -> Deck
+fromOpsLog zone desiredRetention opsLog =
+    OpsLog.foldl (applyOp zone desiredRetention) emptyDeck opsLog

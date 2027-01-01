@@ -51,9 +51,9 @@ suite =
             \_ ->
                 let
                     deck =
-                        Deck.fromOpsLog 0.9 (OpsLog.fromList [ createCard 1 card1 ])
+                        Deck.fromOpsLog Time.utc 0.9 (OpsLog.fromList [ createCard 1 card1 ])
                 in
-                Deck.nextDue 20 now OpsLog.emptyOpsLog deck
+                Deck.nextDue Time.utc 20 now OpsLog.emptyOpsLog deck
                     |> Maybe.map .id
                     |> Expect.equal (Just card1)
         , test "a deleted card is never returned" <|
@@ -66,9 +66,9 @@ suite =
                             ]
 
                     deck =
-                        Deck.fromOpsLog 0.9 opsLog
+                        Deck.fromOpsLog Time.utc 0.9 opsLog
                 in
-                Deck.nextDue 20 now opsLog deck |> Expect.equal Nothing
+                Deck.nextDue Time.utc 20 now opsLog deck |> Expect.equal Nothing
         , test "among several due cards, the earliest-due one is picked first" <|
             \_ ->
                 let
@@ -80,9 +80,9 @@ suite =
                             ]
 
                     deck =
-                        Deck.fromOpsLog 0.9 opsLog
+                        Deck.fromOpsLog Time.utc 0.9 opsLog
                 in
-                Deck.nextDue 20 now opsLog deck
+                Deck.nextDue Time.utc 20 now opsLog deck
                     |> Maybe.map .id
                     |> Expect.equal (Just card2)
         , test "once the daily new-card limit is hit, only already-introduced cards are offered" <|
@@ -96,9 +96,9 @@ suite =
                             ]
 
                     deck =
-                        Deck.fromOpsLog 0.9 opsLog
+                        Deck.fromOpsLog Time.utc 0.9 opsLog
                 in
-                Deck.nextDue 1 now opsLog deck
+                Deck.nextDue Time.utc 1 now opsLog deck
                     |> Maybe.map .id
                     |> Expect.equal (Just card2)
         , test "introducedCardIds only counts cards with at least one review" <|
@@ -129,7 +129,7 @@ suite =
                             , op 3 3 (ReviewCard { id = card1, rating = Good })
                             ]
                 in
-                Deck.newCardsToday now opsLog |> Expect.equal 1
+                Deck.newCardsToday Time.utc now opsLog |> Expect.equal 1
         , test "a learning card that is due comes before a review card due earlier" <|
             \_ ->
                 let
@@ -144,7 +144,7 @@ suite =
                     at =
                         Time.millisToPosix (400 * 86400000)
                 in
-                Deck.nextDue 20 at opsLog (Deck.fromOpsLog 0.9 opsLog)
+                Deck.nextDue Time.utc 20 at opsLog (Deck.fromOpsLog Time.utc 0.9 opsLog)
                     |> Maybe.map .id
                     |> Expect.equal (Just card2)
         , test "with nothing due, a learning card is shown up to twenty minutes early" <|
@@ -157,10 +157,10 @@ suite =
                             ]
 
                     deck =
-                        Deck.fromOpsLog 0.9 opsLog
+                        Deck.fromOpsLog Time.utc 0.9 opsLog
                 in
-                ( Deck.nextDue 20 (Time.millisToPosix 3) opsLog deck |> Maybe.map .id
-                , Deck.nextDue 20 (Time.millisToPosix 2) OpsLog.emptyOpsLog (Deck.fromOpsLog 0.9 (OpsLog.fromList [ createCard 1 card1, op 2 2 (ReviewCard { id = card1, rating = Easy }) ]))
+                ( Deck.nextDue Time.utc 20 (Time.millisToPosix 3) opsLog deck |> Maybe.map .id
+                , Deck.nextDue Time.utc 20 (Time.millisToPosix 2) OpsLog.emptyOpsLog (Deck.fromOpsLog Time.utc 0.9 (OpsLog.fromList [ createCard 1 card1, op 2 2 (ReviewCard { id = card1, rating = Easy }) ]))
                 )
                     |> Expect.equal ( Just card1, Nothing )
         ]

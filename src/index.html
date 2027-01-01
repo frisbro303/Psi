@@ -14,7 +14,7 @@
       import { setupEditorNiceties } from "./Typst/editor.js";
       const app = Elm.Main.init({
         node: document.getElementById("app"),
-        flags: crypto.getRandomValues(new Uint32Array(1))[0] | 0,
+        flags: { entropy: crypto.getRandomValues(new Uint32Array(1))[0] | 0, offset: -new Date().getTimezoneOffset() },
       });
       setupTauri(app);
       setupEditorNiceties();

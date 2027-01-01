@@ -61,16 +61,16 @@ update context msg model =
             context.log
 
         deck () =
-            Deck.fromOpsLog (Settings.desiredRetention context.settings) opsLog
+            Deck.fromOpsLog context.zone (Settings.desiredRetention context.settings) opsLog
     in
     case msg of
         GotTimeForSummary now ->
             ( Loaded
-                { summary = Data.summarize context.settings.dailyNewLimit now opsLog (deck ())
+                { summary = Data.summarize context.zone context.settings.dailyNewLimit now opsLog (deck ())
                 , historyDays = defaultHistoryDays
-                , history = Data.history now defaultHistoryDays opsLog
+                , history = Data.history context.zone now defaultHistoryDays opsLog
                 , forecastDays = defaultForecastDays
-                , forecast = Data.forecast defaultForecastDays now opsLog (deck ())
+                , forecast = Data.forecast context.zone defaultForecastDays now opsLog (deck ())
                 }
             , Cmd.none
             )
@@ -81,7 +81,7 @@ update context msg model =
         GotTimeForHistory days now ->
             case model of
                 Loaded state ->
-                    ( Loaded { state | historyDays = days, history = Data.history now days opsLog }, Cmd.none )
+                    ( Loaded { state | historyDays = days, history = Data.history context.zone now days opsLog }, Cmd.none )
 
                 Loading ->
                     ( model, Cmd.none )
@@ -92,7 +92,7 @@ update context msg model =
         GotTimeForForecast days now ->
             case model of
                 Loaded state ->
-                    ( Loaded { state | forecastDays = days, forecast = Data.forecast days now opsLog (deck ()) }, Cmd.none )
+                    ( Loaded { state | forecastDays = days, forecast = Data.forecast context.zone days now opsLog (deck ()) }, Cmd.none )
 
                 Loading ->
                     ( model, Cmd.none )

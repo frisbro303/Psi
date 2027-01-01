@@ -33,8 +33,8 @@ type alias Summary =
     }
 
 
-summarize : Int -> Time.Posix -> OpsLog -> Deck -> Summary
-summarize dailyNewLimit now opsLog deck =
+summarize : Time.Zone -> Int -> Time.Posix -> OpsLog -> Deck -> Summary
+summarize zone dailyNewLimit now opsLog deck =
     let
         cards =
             Deck.toList deck
@@ -46,7 +46,7 @@ summarize dailyNewLimit now opsLog deck =
             List.filter Card.isLearning cards
 
         newLeftToday =
-            max 0 (dailyNewLimit - Deck.newCardsToday now opsLog)
+            max 0 (dailyNewLimit - Deck.newCardsToday zone now opsLog)
 
         ( dueNew, dueSeen ) =
             cards
@@ -65,7 +65,7 @@ summarize dailyNewLimit now opsLog deck =
                     let
                         retrievabilityOf card =
                             FSRS.retrievability
-                                (toFloat (max 0 (FSRS.elapsedDays card.fsrs.lastReview now)))
+                                (toFloat (max 0 (FSRS.elapsedDays zone card.fsrs.lastReview now)))
                                 card.fsrs.stability
                     in
                     Just
@@ -80,13 +80,13 @@ summarize dailyNewLimit now opsLog deck =
     , due = dueCount
     , learning = List.length learningCards
     , new = List.length newCards
-    , dailyStreak = dailyStreak now opsLog
+    , dailyStreak = dailyStreak zone now opsLog
     , retainedPercent = retainedPercent
     }
 
 
-dailyStreak : Time.Posix -> OpsLog -> Int
-dailyStreak now opsLog =
+dailyStreak : Time.Zone -> Time.Posix -> OpsLog -> Int
+dailyStreak zone now opsLog =
     let
         reviewedDays =
             OpsLog.toList opsLog
@@ -94,7 +94,7 @@ dailyStreak now opsLog =
                     (\op ->
                         case op.opKind of
                             ReviewCard _ ->
-                                Just (dayNumber op.timeStamp)
+                                Just (dayNumber zone op.timeStamp)
 
                             _ ->
                                 Nothing
@@ -102,7 +102,7 @@ dailyStreak now opsLog =
                 |> Set.fromList
 
         today =
-            dayNumber now
+            dayNumber zone now
 
         startDay =
             if Set.member today reviewedDays then
@@ -121,9 +121,9 @@ dailyStreak now opsLog =
     countBack startDay
 
 
-dayNumber : Time.Posix -> Int
-dayNumber t =
-    Date.toRataDie (FSRS.dateOf t)
+dayNumber : Time.Zone -> Time.Posix -> Int
+dayNumber zone t =
+    Date.toRataDie (FSRS.dateOf zone t)
 
 
 type alias DayCounts =
@@ -159,14 +159,14 @@ type alias History =
     List HistoryDay
 
 
-history : Time.Posix -> Int -> OpsLog -> History
-history now days opsLog =
+history : Time.Zone -> Time.Posix -> Int -> OpsLog -> History
+history zone now days opsLog =
     let
         clampedDays =
             clamp 1 730 days
 
         today =
-            FSRS.dateOf now
+            FSRS.dateOf zone now
 
         byDay : Dict Int DayCounts
         byDay =
@@ -175,7 +175,7 @@ history now days opsLog =
                     (\op ->
                         case op.opKind of
                             ReviewCard { rating } ->
-                                Just ( Date.toRataDie (FSRS.dateOf op.timeStamp), rating )
+                                Just ( Date.toRataDie (FSRS.dateOf zone op.timeStamp), rating )
 
                             _ ->
                                 Nothing
@@ -209,14 +209,14 @@ type alias Forecast =
     List ForecastDay
 
 
-forecast : Int -> Time.Posix -> OpsLog -> Deck -> Forecast
-forecast days now opsLog deck =
+forecast : Time.Zone -> Int -> Time.Posix -> OpsLog -> Deck -> Forecast
+forecast zone days now opsLog deck =
     let
         clampedDays =
             clamp 1 730 days
 
         today =
-            FSRS.dateOf now
+            FSRS.dateOf zone now
 
         todayNum =
             Date.toRataDie today
@@ -228,7 +228,7 @@ forecast days now opsLog deck =
         byDay =
             Deck.toList deck
                 |> List.filter (Deck.isIntroduced introduced)
-                |> List.map (\card -> max todayNum (Date.toRataDie (FSRS.dateOf card.fsrs.due)))
+                |> List.map (\card -> max todayNum (Date.toRataDie (FSRS.dateOf zone card.fsrs.due)))
                 |> List.foldl (\day acc -> Dict.update day (Maybe.withDefault 0 >> (+) 1 >> Just) acc) Dict.empty
     in
     List.range 0 (clampedDays - 1)

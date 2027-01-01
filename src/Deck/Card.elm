@@ -44,8 +44,8 @@ isLearning card =
     card.steps /= Nothing
 
 
-review : Float -> Posix -> Rating -> Card -> Card
-review desiredRetention now rating card =
+review : Time.Zone -> Float -> Posix -> Rating -> Card -> Card
+review zone desiredRetention now rating card =
     let
         isNew =
             FSRS.isNew card.fsrs
@@ -58,7 +58,7 @@ review desiredRetention now rating card =
                 Just ( card.fsrs.stability, card.fsrs.difficulty )
 
         elapsed =
-            toFloat (FSRS.elapsedDays card.fsrs.lastReview now)
+            toFloat (FSRS.elapsedDays zone card.fsrs.lastReview now)
 
         ( stability, difficulty ) =
             FSRS.memory was elapsed rating

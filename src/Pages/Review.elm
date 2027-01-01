@@ -121,9 +121,9 @@ update context msg model =
         GotTimeForPick now ->
             let
                 deck =
-                    Deck.fromOpsLog (Settings.desiredRetention context.settings) context.log
+                    Deck.fromOpsLog context.zone (Settings.desiredRetention context.settings) context.log
             in
-            case Deck.nextDue context.settings.dailyNewLimit now context.log deck of
+            case Deck.nextDue context.zone context.settings.dailyNewLimit now context.log deck of
                 Nothing ->
                     ( Empty
                         (Deck.learningLater now deck
@@ -329,7 +329,7 @@ view deferDays isLoggedIn model =
                     [ text
                         (case learningIn of
                             Just millis ->
-                                "A card you're learning comes back in " ++ String.fromInt (max 1 (ceiling (toFloat millis / 60000))) ++ " min."
+                                "A card you're learning comes back in " ++ duration millis ++ "."
 
                             Nothing ->
                                 "Great work, you're all caught up."
@@ -431,3 +431,45 @@ ratingButton : String -> Msg -> String -> String -> Html Msg
 ratingButton modifierClass msg label hint =
     button [ class ("review-rating " ++ modifierClass), onClick msg ]
         [ text label, span [ class "btn-hint" ] [ text hint ] ]
+
+
+duration : Int -> String
+duration millis =
+    let
+        minutes =
+            max 1 (ceiling (toFloat millis / 60000))
+
+        ( days, hours, mins ) =
+            ( minutes // 1440, modBy 1440 minutes // 60, modBy 60 minutes )
+
+        unit n name =
+            String.fromInt n
+                ++ " "
+                ++ name
+                ++ (if n == 1 || name == "h" || name == "min" then
+                        ""
+
+                    else
+                        "s"
+                   )
+    in
+    if days > 0 then
+        unit days "day"
+            ++ (if hours > 0 then
+                    " " ++ unit hours "h"
+
+                else
+                    ""
+               )
+
+    else if hours > 0 then
+        unit hours "h"
+            ++ (if mins > 0 then
+                    " " ++ unit mins "min"
+
+                else
+                    ""
+               )
+
+    else
+        unit mins "min"

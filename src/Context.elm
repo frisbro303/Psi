@@ -5,6 +5,7 @@ import Device exposing (Device)
 import Dict exposing (Dict)
 import Ops.Op exposing (OpKind(..))
 import Ops.OpsLog as OpsLog exposing (OpsLog)
+import Time
 
 
 type alias Context =
@@ -12,12 +13,14 @@ type alias Context =
     , settings : Settings
     , preamble : String
     , images : Dict String String
+    , zone : Time.Zone
     }
 
 
-fromLog : Device -> OpsLog -> Context
-fromLog device log =
-    { log = log
+fromLog : Time.Zone -> Device -> OpsLog -> Context
+fromLog zone device log =
+    { zone = zone
+    , log = log
     , settings = Settings.fromOpsLog device.before log
     , preamble =
         case device.preamble of

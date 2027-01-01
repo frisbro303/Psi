@@ -39,7 +39,7 @@ suite =
                 let
                     reviewed =
                         Card.new cardId "front" "back" now
-                            |> Card.review 0.9 now Good
+                            |> Card.review Time.utc 0.9 now Good
 
                     reset =
                         Card.resetToLearning now reviewed
@@ -53,7 +53,7 @@ suite =
         , test "front/back text survives a review" <|
             \_ ->
                 Card.new cardId "front" "back" now
-                    |> Card.review 0.9 now Good
+                    |> Card.review Time.utc 0.9 now Good
                     |> (\c -> ( c.front, c.back ))
                     |> Expect.equal ( "front", "back" )
         , test "a new card goes through the learning steps before it waits a day" <|
@@ -136,7 +136,7 @@ day =
 
 answered : Time.Posix -> Rating -> Card.Card -> Card.Card
 answered at rating card =
-    Card.review 0.9 at rating card
+    Card.review Time.utc 0.9 at rating card
 
 
 dueIn : Time.Posix -> Card.Card -> Int

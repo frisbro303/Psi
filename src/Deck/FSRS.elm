@@ -37,14 +37,14 @@ rolloverHour =
     4
 
 
-dateOf : Posix -> Date
-dateOf t =
-    Date.fromPosix Time.utc (Time.millisToPosix (Time.posixToMillis t - rolloverHour * 3600000))
+dateOf : Time.Zone -> Posix -> Date
+dateOf zone t =
+    Date.fromPosix zone (Time.millisToPosix (Time.posixToMillis t - rolloverHour * 3600000))
 
 
-elapsedDays : Posix -> Posix -> Int
-elapsedDays from to =
-    Date.diff Date.Days (dateOf from) (dateOf to)
+elapsedDays : Time.Zone -> Posix -> Posix -> Int
+elapsedDays zone from to =
+    Date.diff Date.Days (dateOf zone from) (dateOf zone to)
 
 
 fsrsWeights : Array Float
@@ -213,8 +213,8 @@ memory was elapsed rating =
             ( clamp 0.001 36500 next, nextDifficulty difficulty rating )
 
 
-review : Float -> Posix -> Rating -> State -> State
-review desiredRetention now rating state =
+review : Time.Zone -> Float -> Posix -> Rating -> State -> State
+review zone desiredRetention now rating state =
     let
         was =
             if isNew state then
@@ -224,7 +224,7 @@ review desiredRetention now rating state =
                 Just ( state.stability, state.difficulty )
 
         ( newStability, newDifficulty ) =
-            memory was (toFloat (elapsedDays state.lastReview now)) rating
+            memory was (toFloat (elapsedDays zone state.lastReview now)) rating
     in
     { due = addDays (intervalDays desiredRetention newStability) now
     , stability = newStability

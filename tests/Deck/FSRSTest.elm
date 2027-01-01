@@ -40,7 +40,7 @@ suite =
 
                     finalState =
                         List.foldl
-                            (\( rating, now ) state -> FSRS.review FSRS.defaultDesiredRetention now rating state)
+                            (\( rating, now ) state -> FSRS.review Time.utc FSRS.defaultDesiredRetention now rating state)
                             (FSRS.initialState t0)
                             steps
                 in
