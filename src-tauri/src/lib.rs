@@ -47,6 +47,7 @@ pub fn run() {
             take_deep_link,
             ai::ai_status,
             ai::ai_download,
+            ai::ai_select,
             ai::ai_cancel,
             ai::ai_draft,
             ai::ai_split,

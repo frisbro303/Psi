@@ -1,4 +1,4 @@
-port module Ai exposing (Draft, ModelStatus(..), PageDrafted, Streamed(..), cancel, draft, drafted, modelChanged, pageDrafted, pdfDropped, readPdf, retryDownload, split)
+port module Ai exposing (Draft, ModelStatus(..), PageDrafted, Streamed(..), cancel, draft, drafted, modelChanged, pageDrafted, pdfDropped, readPdf, retryDownload, select, split)
 
 import Json.Decode as Decode
 
@@ -10,6 +10,9 @@ port aiSplitPort : { front : String, back : String, preamble : String } -> Cmd m
 
 
 port aiPdfPort : { path : String, preamble : String } -> Cmd msg
+
+
+port aiSelectPort : String -> Cmd msg
 
 
 port aiCancelPort : () -> Cmd msg
@@ -74,6 +77,11 @@ split preamble card =
 readPdf : String -> String -> Cmd msg
 readPdf preamble path =
     aiPdfPort { path = path, preamble = preamble }
+
+
+select : String -> Cmd msg
+select =
+    aiSelectPort
 
 
 cancel : Cmd msg

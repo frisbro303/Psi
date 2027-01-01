@@ -18,6 +18,7 @@ type alias Model =
     , typing : Maybe ( Knob, String )
     , preambleDraft : String
     , theme : Theme
+    , aiModel : String
     , field : Field
     }
 
@@ -79,6 +80,7 @@ default =
     , typing = Nothing
     , preambleDraft = ""
     , theme = Theme.System
+    , aiModel = Device.default.model
     , field = Field.init preambleFieldId 128
     }
 
@@ -97,6 +99,7 @@ open context device model =
                 , typing = Nothing
                 , preambleDraft = context.preamble
                 , theme = device.theme
+                , aiModel = device.model
             }
 
         ( field, highlightCmd ) =
@@ -114,6 +117,7 @@ type Msg
     = Typed Knob String
     | Left Knob
     | ThemeChanged String
+    | AiModelChanged String
     | PreambleChanged String
     | FieldMsg Field.Msg
     | KeyOutcome Keymap.Outcome
@@ -123,6 +127,7 @@ type OutMsg
     = NoOutMsg
     | Record Change
     | ThemeChosen Theme
+    | AiModelChosen String
 
 
 update : Msg -> Model -> ( Model, Cmd Msg, OutMsg )
@@ -166,6 +171,9 @@ update msg model =
                     { model | theme = Theme.fromString raw }
             in
             ( newModel, Cmd.none, ThemeChosen newModel.theme )
+
+        AiModelChanged model_ ->
+            ( { model | aiModel = model_ }, Cmd.none, AiModelChosen model_ )
 
         PreambleChanged text_ ->
             let
@@ -213,6 +221,23 @@ view model =
                     , option [ value "light", selected (model.theme == Theme.Light) ] [ text "Light" ]
                     , option [ value "dark", selected (model.theme == Theme.Dark) ] [ text "Dark" ]
                     ]
+                ]
+            ]
+        , settingsSection "AI"
+            [ div [ class "settings-field" ]
+                [ label [ for "settings-ai-model" ] [ text "Model" ]
+                , select
+                    [ id "settings-ai-model"
+                    , class "auth-input"
+                    , onInput AiModelChanged
+                    ]
+                    (List.map
+                        (\( value_, name ) -> option [ value value_, selected (model.aiModel == value_) ] [ text name ])
+                        [ ( "qwen3-4b-instruct", "Qwen3 4B Instruct (2.5 GB)" )
+                        , ( "qwen3-4b-thinking", "Qwen3 4B Thinking (2.5 GB, slower)" )
+                        , ( "qwen3-8b", "Qwen3 8B (5 GB, slowest)" )
+                        ]
+                    )
                 ]
             ]
         , settingsSection "Typst"

@@ -12,6 +12,7 @@ type alias Device =
     , preamble : Maybe String
     , zoom : Float
     , before : Settings.Settings
+    , model : String
     }
 
 
@@ -21,6 +22,7 @@ default =
     , preamble = Nothing
     , zoom = 1
     , before = Settings.default
+    , model = "qwen3-4b-instruct"
     }
 
 
@@ -43,6 +45,7 @@ save device =
              , ( "retentionPercent", Encode.int device.before.retentionPercent )
              , ( "dailyNewLimit", Encode.int device.before.dailyNewLimit )
              , ( "deferDays", Encode.int device.before.deferDays )
+             , ( "model", Encode.string device.model )
              ]
                 ++ (case device.preamble of
                         Just preamble ->
@@ -58,7 +61,7 @@ save device =
 decodeFromStore : String -> Decode.Value -> Maybe Device
 decodeFromStore loadedKey value =
     if loadedKey == key then
-        Decode.decodeValue decoder value |> Result.toMaybe
+        Decode.decodeValue (Decode.oneOf [ Decode.null default, decoder ]) value |> Result.toMaybe
 
     else
         Nothing
@@ -70,12 +73,13 @@ decoder =
         field name fieldDecoder fallback =
             Decode.maybe (Decode.field name fieldDecoder) |> Decode.map (Maybe.withDefault fallback)
     in
-    Decode.map6
-        (\theme preamble zoom retentionPercent dailyNewLimit deferDays ->
+    Decode.map7
+        (\theme preamble zoom retentionPercent dailyNewLimit deferDays model ->
             { theme = Theme.fromString theme
             , preamble = preamble
             , zoom = zoom
             , before = { retentionPercent = retentionPercent, dailyNewLimit = dailyNewLimit, deferDays = deferDays }
+            , model = model
             }
         )
         (field "theme" Decode.string "system")
@@ -84,3 +88,4 @@ decoder =
         (field "retentionPercent" Decode.int Settings.default.retentionPercent)
         (field "dailyNewLimit" Decode.int Settings.default.dailyNewLimit)
         (field "deferDays" Decode.int Settings.default.deferDays)
+        (field "model" Decode.string default.model)

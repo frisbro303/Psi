@@ -198,6 +198,7 @@ export function setupTauri(app) {
   app.ports.aiDraftPort.subscribe(({ text, preamble }) => drafted(invoke("ai_draft", { text, preamble })));
   app.ports.aiSplitPort.subscribe(({ front, back, preamble }) => drafted(invoke("ai_split", { front, back, preamble })));
   app.ports.aiPdfPort.subscribe(({ path, preamble }) => invoke("ai_pdf", { path, preamble }));
+  app.ports.aiSelectPort.subscribe((model) => invoke("ai_select", { model }));
   app.ports.aiCancelPort.subscribe(() => invoke("ai_cancel"));
   app.ports.aiDownloadPort.subscribe(() => invoke("ai_download"));
 

@@ -15,9 +15,37 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter, Manager};
 
-const MODEL_URL: &str = "https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/a06e946bb6b655725eafa393f4a9745d460374c9/Qwen3-4B-Instruct-2507-Q4_K_M.gguf";
-const MODEL_FILE: &str = "Qwen3-4B-Instruct-2507-Q4_K_M.gguf";
-const MODEL_SHA256: &str = "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597";
+struct Spec {
+    id: &'static str,
+    url: &'static str,
+    file: &'static str,
+    sha256: &'static str,
+    thinks: bool,
+}
+
+const MODELS: [Spec; 3] = [
+    Spec {
+        id: "qwen3-4b-instruct",
+        url: "https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/a06e946bb6b655725eafa393f4a9745d460374c9/Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+        file: "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+        sha256: "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
+        thinks: false,
+    },
+    Spec {
+        id: "qwen3-4b-thinking",
+        url: "https://huggingface.co/unsloth/Qwen3-4B-Thinking-2507-GGUF/resolve/f40adb104d4d44aee52f398b60597c5866a973a3/Qwen3-4B-Thinking-2507-Q4_K_M.gguf",
+        file: "Qwen3-4B-Thinking-2507-Q4_K_M.gguf",
+        sha256: "ddd52e18200baab281c5c46f70d544ce4d4fe4846eab1608f2fff48a64554212",
+        thinks: true,
+    },
+    Spec {
+        id: "qwen3-8b",
+        url: "https://huggingface.co/unsloth/Qwen3-8B-GGUF/resolve/a6adef130ffb23ddaf1a62fec9dced968c9bc482/Qwen3-8B-Q4_K_M.gguf",
+        file: "Qwen3-8B-Q4_K_M.gguf",
+        sha256: "120307ba529eb2439d6c430d94104dabd578497bc7bfe7e322b5d9933b449bd4",
+        thinks: true,
+    },
+];
 const SPARE_BYTES: u64 = 2 << 30;
 
 const SYSTEM: &str = include_str!("../prompts/system.md");
@@ -28,6 +56,8 @@ const FIX: &str = include_str!("../prompts/fix.md");
 const FIX_ROUNDS: usize = 3;
 
 const CONTEXT: u32 = 8192;
+const THINKING_CONTEXT: u32 = 16384;
+const THINKING_BUDGET: usize = 6144;
 const BATCH: usize = 512;
 const MOST_INPUT_CHARS: usize = 12000;
 
@@ -64,14 +94,16 @@ struct PageDrafted {
 }
 
 struct Engine {
+    id: &'static str,
     model: LlamaModel,
 }
 
-static STATUS: Mutex<ModelStatus> = Mutex::new(ModelStatus::Missing);
+static SELECTED: Mutex<usize> = Mutex::new(0);
+static STATUSES: Mutex<[Option<ModelStatus>; 3]> = Mutex::new([None, None, None]);
+static MODEL_DIR: OnceLock<PathBuf> = OnceLock::new();
 static ENGINE: Mutex<Option<Engine>> = Mutex::new(None);
 static BACKEND: OnceLock<Result<LlamaBackend, String>> = OnceLock::new();
 static CANCEL: AtomicBool = AtomicBool::new(false);
-static MODEL_PATH: OnceLock<PathBuf> = OnceLock::new();
 
 fn text<E: std::fmt::Display>(error: E) -> String {
     error.to_string()
@@ -81,49 +113,63 @@ fn model_dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(app.path().app_data_dir().map_err(text)?.join("models"))
 }
 
-fn set_status(app: &AppHandle, status: ModelStatus) {
-    *STATUS.lock().unwrap_or_else(|e| e.into_inner()) = status.clone();
-    let _ = app.emit("ai-model", status);
+fn selected() -> usize {
+    *SELECTED.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn status_of(index: usize) -> ModelStatus {
+    let known = STATUSES.lock().unwrap_or_else(|e| e.into_inner())[index].clone();
+    known.unwrap_or_else(|| {
+        let present = MODEL_DIR
+            .get()
+            .is_some_and(|dir| dir.join(MODELS[index].file).is_file());
+        if present {
+            ModelStatus::Ready
+        } else {
+            ModelStatus::Missing
+        }
+    })
+}
+
+fn set_status(app: &AppHandle, index: usize, status: ModelStatus) {
+    STATUSES.lock().unwrap_or_else(|e| e.into_inner())[index] = Some(status.clone());
+    if index == selected() {
+        let _ = app.emit("ai-model", status);
+    }
 }
 
 pub fn setup(app: &AppHandle) {
-    let Ok(dir) = model_dir(app) else { return };
-    let path = dir.join(MODEL_FILE);
-    let _ = MODEL_PATH.set(path.clone());
-    if path.is_file() {
-        set_status(app, ModelStatus::Ready);
-    } else {
-        start_download(app.clone());
+    if let Ok(dir) = model_dir(app) {
+        let _ = MODEL_DIR.set(dir);
     }
 }
 
-fn start_download(app: AppHandle) {
+fn start_download(app: AppHandle, index: usize) {
     {
-        let mut status = STATUS.lock().unwrap_or_else(|e| e.into_inner());
-        if matches!(
-            *status,
-            ModelStatus::Ready | ModelStatus::Downloading { .. }
-        ) {
+        let mut statuses = STATUSES.lock().unwrap_or_else(|e| e.into_inner());
+        if matches!(statuses[index], Some(ModelStatus::Downloading { .. })) {
             return;
         }
-        *status = ModelStatus::Downloading {
+        statuses[index] = Some(ModelStatus::Downloading {
             received: 0,
             total: 0,
-        };
+        });
     }
+    let _ = app.emit("ai-model", status_of(selected()));
     std::thread::spawn(move || {
-        let status = match download(&app) {
+        let status = match download(&app, index) {
             Ok(()) => ModelStatus::Ready,
             Err(error) => ModelStatus::Failed { error },
         };
-        set_status(&app, status);
+        set_status(&app, index, status);
     });
 }
 
-fn download(app: &AppHandle) -> Result<(), String> {
+fn download(app: &AppHandle, index: usize) -> Result<(), String> {
+    let spec = &MODELS[index];
     let dir = model_dir(app)?;
     fs::create_dir_all(&dir).map_err(text)?;
-    let part = dir.join(format!("{MODEL_FILE}.part"));
+    let part = dir.join(format!("{}.part", spec.file));
     let mut have = fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
     let mut hasher = Sha256::new();
     if have > 0 {
@@ -137,7 +183,7 @@ fn download(app: &AppHandle) -> Result<(), String> {
             hasher.update(&buffer[..n]);
         }
     }
-    let mut request = ureq::get(MODEL_URL);
+    let mut request = ureq::get(spec.url);
     if have > 0 {
         request = request.header("Range", format!("bytes={have}-"));
     }
@@ -182,16 +228,16 @@ fn download(app: &AppHandle) -> Result<(), String> {
         received += n as u64;
         if received - reported >= 16 << 20 {
             reported = received;
-            set_status(app, ModelStatus::Downloading { received, total });
+            set_status(app, index, ModelStatus::Downloading { received, total });
         }
     }
     file.flush().map_err(text)?;
     let digest = format!("{:x}", hasher.finalize());
-    if digest != MODEL_SHA256 {
+    if digest != spec.sha256 {
         let _ = fs::remove_file(&part);
         return Err("The download was damaged; try again.".into());
     }
-    fs::rename(&part, dir.join(MODEL_FILE)).map_err(text)
+    fs::rename(&part, dir.join(spec.file)).map_err(text)
 }
 
 #[cfg(unix)]
@@ -212,12 +258,27 @@ fn free_bytes(_dir: &std::path::Path) -> Option<u64> {
 
 #[tauri::command]
 pub fn ai_status() -> ModelStatus {
-    STATUS.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    status_of(selected())
 }
 
 #[tauri::command]
 pub fn ai_download(app: AppHandle) {
-    start_download(app);
+    let index = selected();
+    if !matches!(status_of(index), ModelStatus::Ready) {
+        start_download(app, index);
+    }
+}
+
+#[tauri::command]
+pub fn ai_select(app: AppHandle, model: String) {
+    let index = MODELS.iter().position(|spec| spec.id == model).unwrap_or(0);
+    *SELECTED.lock().unwrap_or_else(|e| e.into_inner()) = index;
+    match status_of(index) {
+        ModelStatus::Missing | ModelStatus::Failed { .. } => start_download(app, index),
+        status => {
+            let _ = app.emit("ai-model", status);
+        }
+    }
 }
 
 pub fn unload() {
@@ -259,16 +320,19 @@ fn clip(input: &str) -> String {
 }
 
 fn generate(user: &str, grammar: &str, on_card: &mut dyn FnMut(Draft)) -> Result<(), String> {
-    if !matches!(ai_status(), ModelStatus::Ready) {
+    let index = selected();
+    if !matches!(status_of(index), ModelStatus::Ready) {
         return Err("The AI model hasn't finished downloading yet.".into());
     }
+    let spec = &MODELS[index];
     let backend = backend()?;
     let mut engine = ENGINE.lock().unwrap_or_else(|e| e.into_inner());
-    if engine.is_none() {
-        let path = MODEL_PATH.get().ok_or("No model folder")?;
+    if engine.as_ref().map(|loaded| loaded.id) != Some(spec.id) {
+        engine.take();
+        let path = MODEL_DIR.get().ok_or("No model folder")?.join(spec.file);
         let params = LlamaModelParams::default().with_n_gpu_layers(999);
         let model = LlamaModel::load_from_file(backend, path, &params).map_err(text)?;
-        *engine = Some(Engine { model });
+        *engine = Some(Engine { id: spec.id, model });
     }
     let model = &engine.as_ref().ok_or("No model")?.model;
     let template = model.chat_template(None).map_err(text)?;
@@ -276,45 +340,93 @@ fn generate(user: &str, grammar: &str, on_card: &mut dyn FnMut(Draft)) -> Result
         LlamaChatMessage::new("system".into(), SYSTEM.into()).map_err(text)?,
         LlamaChatMessage::new("user".into(), user.into()).map_err(text)?,
     ];
-    let prompt = model
+    let mut prompt = model
         .apply_chat_template(&template, &messages, true)
         .map_err(text)?;
+    if spec.thinks && !prompt.trim_end().ends_with("<think>") {
+        prompt.push_str("<think>\n");
+    }
+    let size = if spec.thinks {
+        THINKING_CONTEXT
+    } else {
+        CONTEXT
+    } as usize;
     let vocab = model.vocab();
     let tokens = vocab.tokenize(prompt.as_bytes(), false, true);
-    if tokens.len() + 256 >= CONTEXT as usize {
+    if tokens.len() + 256 >= size {
         return Err("That's too long to draft from at once.".into());
     }
     let params = LlamaContextParams::default()
-        .with_n_ctx(NonZeroU32::new(CONTEXT))
+        .with_n_ctx(NonZeroU32::new(size as u32))
         .with_n_batch(BATCH as u32);
     let mut context = model.new_context(backend, params).map_err(text)?;
     let mut batch = LlamaBatch::new(BATCH, 1);
-    let last = tokens.len() - 1;
-    for (chunk_index, chunk) in tokens.chunks(BATCH).enumerate() {
-        batch.clear();
-        for (offset, token) in chunk.iter().enumerate() {
-            let at = chunk_index * BATCH + offset;
-            batch
-                .add(*token, at as i32, &[0], at == last)
-                .map_err(text)?;
+    let mut at = 0;
+    let mut feed = |context: &mut llama_cpp_2::context::LlamaContext,
+                    tokens: &[llama_cpp_2::token::LlamaToken],
+                    at: &mut usize|
+     -> Result<(), String> {
+        for chunk in tokens.chunks(BATCH) {
+            batch.clear();
+            for (offset, token) in chunk.iter().enumerate() {
+                batch
+                    .add(
+                        *token,
+                        (*at + offset) as i32,
+                        &[0],
+                        offset == chunk.len() - 1,
+                    )
+                    .map_err(text)?;
+            }
+            context.decode(&mut batch).map_err(text)?;
+            *at += chunk.len();
         }
-        context.decode(&mut batch).map_err(text)?;
-    }
-    let mut sampler = LlamaSampler::chain_simple([
-        LlamaSampler::grammar(model, grammar, "root").map_err(text)?,
-        LlamaSampler::top_k(40),
-        LlamaSampler::top_p(0.9, 1),
-        LlamaSampler::temp(0.4),
-        LlamaSampler::dist(rand_seed()),
-    ]);
+        Ok(())
+    };
+    feed(&mut context, &tokens, &mut at)?;
+    let constrained = || -> Result<LlamaSampler, String> {
+        Ok(LlamaSampler::chain_simple([
+            LlamaSampler::grammar(model, grammar, "root").map_err(text)?,
+            LlamaSampler::top_k(40),
+            LlamaSampler::top_p(0.9, 1),
+            LlamaSampler::temp(0.4),
+            LlamaSampler::dist(rand_seed()),
+        ]))
+    };
+    let mut thinking = spec.thinks;
+    let mut thought = 0;
+    let mut sampler = if thinking {
+        LlamaSampler::chain_simple([
+            LlamaSampler::top_k(20),
+            LlamaSampler::top_p(0.95, 1),
+            LlamaSampler::temp(0.6),
+            LlamaSampler::dist(rand_seed()),
+        ])
+    } else {
+        constrained()?
+    };
     let mut out = Vec::new();
     let mut objects = Objects::default();
-    let mut at = tokens.len();
-    while at < CONTEXT as usize {
+    while at < size {
         if CANCEL.load(Ordering::SeqCst) {
             return Err("Stopped.".into());
         }
         let token = sampler.sample(&context, -1);
+        if thinking {
+            let piece = vocab.token_to_piece(token, true, None);
+            thought += 1;
+            feed(&mut context, &[token], &mut at)?;
+            let closed = String::from_utf8_lossy(&piece).contains("</think>");
+            if closed || thought >= THINKING_BUDGET || vocab.is_eog(token) {
+                if !closed {
+                    let close = vocab.tokenize(b"\n</think>\n\n", false, true);
+                    feed(&mut context, &close, &mut at)?;
+                }
+                thinking = false;
+                sampler = constrained()?;
+            }
+            continue;
+        }
         if vocab.is_eog(token) {
             break;
         }
@@ -322,10 +434,7 @@ fn generate(user: &str, grammar: &str, on_card: &mut dyn FnMut(Draft)) -> Result
         for card in objects.scan(&out) {
             on_card(card);
         }
-        batch.clear();
-        batch.add(token, at as i32, &[0], true).map_err(text)?;
-        at += 1;
-        context.decode(&mut batch).map_err(text)?;
+        feed(&mut context, &[token], &mut at)?;
     }
     Ok(())
 }

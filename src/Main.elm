@@ -190,7 +190,7 @@ update msg model =
                         ( refreshed, refreshCmd ) =
                             refresh { model | device = device }
                     in
-                    ( refreshed, Cmd.batch [ Theme.setTheme device.theme, Zoom.set device.zoom, refreshCmd ] )
+                    ( refreshed, Cmd.batch [ Theme.setTheme device.theme, Zoom.set device.zoom, Ai.select device.model, refreshCmd ] )
 
                 ( Nothing, Nothing ) ->
                     ( model, Cmd.none )
@@ -244,6 +244,16 @@ update msg model =
                                     { device | theme = theme }
                             in
                             ( { model | device = themed }, Cmd.batch [ Theme.setTheme theme, Device.save themed ] )
+
+                        Settings.AiModelChosen aiModel ->
+                            let
+                                device =
+                                    model.device
+
+                                chosen =
+                                    { device | model = aiModel }
+                            in
+                            ( { model | device = chosen }, Cmd.batch [ Ai.select aiModel, Device.save chosen ] )
             in
             ( { updated | settings = settingsModel }, Cmd.batch [ Cmd.map SettingsMsg settingsCmd, outCmd ] )
 
