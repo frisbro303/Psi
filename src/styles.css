@@ -1354,7 +1354,7 @@ button:focus-visible .btn-hint {
   left: 0;
   right: 0;
   bottom: 0;
-  height: 96px;
+  height: 56px;
   pointer-events: none;
   overflow: hidden;
   z-index: 0;
@@ -1363,8 +1363,8 @@ button:focus-visible .btn-hint {
 .cat-walker {
   position: absolute;
   bottom: 6px;
-  width: 132px;
-  height: 84px;
+  width: 66px;
+  height: 42px;
   animation: cat-patrol 44s linear infinite;
 }
 
@@ -1458,31 +1458,31 @@ button:focus-visible .btn-hint {
 
 @keyframes cat-patrol {
   0% {
-    left: calc(15% - 66px);
+    left: calc(15% - 33px);
     transform: scaleX(1);
   }
   30% {
-    left: calc(70% - 66px);
+    left: calc(70% - 33px);
     transform: scaleX(1);
   }
   49.9% {
-    left: calc(70% - 66px);
+    left: calc(70% - 33px);
     transform: scaleX(1);
   }
   50% {
-    left: calc(70% - 66px);
+    left: calc(70% - 33px);
     transform: scaleX(-1);
   }
   80% {
-    left: calc(15% - 66px);
+    left: calc(15% - 33px);
     transform: scaleX(-1);
   }
   99.9% {
-    left: calc(15% - 66px);
+    left: calc(15% - 33px);
     transform: scaleX(-1);
   }
   100% {
-    left: calc(15% - 66px);
+    left: calc(15% - 33px);
     transform: scaleX(1);
   }
 }
