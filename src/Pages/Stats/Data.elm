@@ -5,9 +5,12 @@ module Pages.Stats.Data exposing
     , History
     , HistoryDay
     , RatingTotals
+    , Recall
+    , RecallDay
     , Summary
     , forecast
     , history
+    , recall
     , retentionTotals
     , summarize
     )
@@ -267,3 +270,103 @@ retentionTotals hist =
             sumBy .easy
     in
     { again = again, hard = hard, good = good, easy = easy, total = again + hard + good + easy }
+
+
+type alias RecallDay =
+    { date : Date, percent : Float }
+
+
+type alias Recall =
+    List RecallDay
+
+
+recall : Time.Zone -> Float -> Int -> Int -> Time.Posix -> OpsLog -> Deck -> Recall
+recall zone desiredRetention dailyNewLimit days now opsLog deck =
+    let
+        clampedDays =
+            clamp 1 730 days
+
+        today =
+            FSRS.dateOf zone now
+
+        todayNum =
+            Date.toRataDie today
+
+        introduced =
+            Deck.introducedCardIds opsLog
+
+        cards =
+            Deck.toList deck
+
+        total =
+            toFloat (max 1 (List.length cards))
+
+        dayOf t =
+            Date.toRataDie (FSRS.dateOf zone t)
+
+        started =
+            cards
+                |> List.filter (\card -> Deck.isIntroduced introduced card && card.fsrs.stability > 0)
+                |> List.map
+                    (\card ->
+                        { stability = card.fsrs.stability
+                        , difficulty = card.fsrs.difficulty
+                        , last = dayOf card.fsrs.lastReview
+                        , due = max todayNum (dayOf card.fsrs.due)
+                        }
+                    )
+
+        waiting =
+            List.length cards - List.length started
+
+        interval stability =
+            max 1 (round (FSRS.intervalDays desiredRetention stability))
+
+        reviewOn day card =
+            if card.due <= day then
+                let
+                    ( stability, difficulty ) =
+                        FSRS.memory (Just ( card.stability, card.difficulty )) (toFloat (day - card.last)) Good
+                in
+                { stability = stability, difficulty = difficulty, last = day, due = day + interval stability }
+
+            else
+                card
+
+        introduce day n =
+            let
+                ( stability, difficulty ) =
+                    FSRS.memory Nothing 0 Good
+            in
+            List.repeat n { stability = stability, difficulty = difficulty, last = day, due = day + interval stability }
+
+        step offset ( known, left, out ) =
+            let
+                day =
+                    todayNum + offset
+
+                quota =
+                    if offset == 0 then
+                        max 0 (dailyNewLimit - Deck.newCardsToday zone now opsLog)
+
+                    else
+                        dailyNewLimit
+
+                fresh =
+                    min left quota
+
+                next =
+                    List.map (reviewOn day) known ++ introduce day fresh
+
+                recalled =
+                    List.foldl (\card sum -> sum + FSRS.retrievability (toFloat (day - card.last)) card.stability) 0 next
+            in
+            ( next
+            , left - fresh
+            , { date = Date.add Date.Days offset today, percent = 100 * recalled / total } :: out
+            )
+
+        ( _, _, days_ ) =
+            List.foldl step ( started, waiting, [] ) (List.range 0 (clampedDays - 1))
+    in
+    List.reverse days_

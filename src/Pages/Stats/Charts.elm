@@ -2,6 +2,7 @@ module Pages.Stats.Charts exposing
     ( viewForecastChart
     , viewHistoryChart
     , viewHistoryLegend
+    , viewRecallChart
     , viewRetentionDonut
     , viewRetentionLegend
     )
@@ -9,7 +10,7 @@ module Pages.Stats.Charts exposing
 import Date exposing (Date)
 import Html exposing (Html, span, text)
 import Html.Attributes exposing (class)
-import Pages.Stats.Data exposing (DayCounts, Forecast, History, RatingTotals)
+import Pages.Stats.Data exposing (DayCounts, Forecast, History, RatingTotals, Recall)
 import Svg
 import Svg.Attributes as SA
 
@@ -227,6 +228,84 @@ viewForecastChart fc =
         , SA.viewBox ("0 0 " ++ numAttr chartWidth ++ " " ++ numAttr chartHeight)
         ]
         (bars ++ labels)
+
+
+viewRecallChart : Recall -> Html msg
+viewRecallChart days =
+    let
+        chartWidth =
+            600
+
+        chartHeight =
+            140
+
+        plotHeight =
+            chartHeight - 16
+
+        n =
+            List.length days
+
+        x i =
+            if n <= 1 then
+                chartWidth / 2
+
+            else
+                toFloat i * chartWidth / toFloat (n - 1)
+
+        y percent =
+            plotHeight - clamp 0 100 percent / 100 * plotHeight
+
+        labelEvery =
+            max 1 (ceiling (toFloat n / 6))
+
+        points =
+            days
+                |> List.indexedMap (\i day -> numAttr (x i) ++ "," ++ numAttr (y day.percent))
+                |> String.join " "
+
+        dots =
+            List.indexedMap
+                (\i day ->
+                    Svg.circle
+                        [ SA.class "recall-dot"
+                        , SA.cx (numAttr (x i))
+                        , SA.cy (numAttr (y day.percent))
+                        , SA.r "3"
+                        ]
+                        [ Svg.title [] [ text (formatMonthDay day.date ++ ": " ++ String.fromInt (round day.percent) ++ "% of the library") ] ]
+                )
+                days
+
+        grid =
+            List.map
+                (\percent ->
+                    Svg.g []
+                        [ Svg.line [ SA.class "recall-grid", SA.x1 "0", SA.x2 (numAttr chartWidth), SA.y1 (numAttr (y percent)), SA.y2 (numAttr (y percent)) ] []
+                        , Svg.text_ [ SA.class "hist-axis-label", SA.x "2", SA.y (numAttr (y percent - 3)) ] [ text (String.fromFloat percent ++ "%") ]
+                        ]
+                )
+                [ 0, 50, 100 ]
+
+        labels =
+            days
+                |> List.indexedMap Tuple.pair
+                |> List.filter (\( i, _ ) -> modBy labelEvery i == 0)
+                |> List.map
+                    (\( i, day ) ->
+                        Svg.text_
+                            [ SA.class "hist-axis-label"
+                            , SA.x (numAttr (x i))
+                            , SA.y (numAttr (chartHeight - 3))
+                            , SA.textAnchor "middle"
+                            ]
+                            [ text (formatMonthDay day.date) ]
+                    )
+    in
+    Svg.svg
+        [ SA.class "history-chart"
+        , SA.viewBox ("0 0 " ++ numAttr chartWidth ++ " " ++ numAttr chartHeight)
+        ]
+        (grid ++ [ Svg.polyline [ SA.class "recall-line", SA.points points ] [] ] ++ dots ++ labels)
 
 
 viewRetentionDonut : RatingTotals -> Html msg

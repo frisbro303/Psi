@@ -1309,3 +1309,22 @@ button:focus-visible .btn-hint {
   flex-direction: column;
   gap: 1rem;
 }
+
+.recall-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.recall-dot {
+  fill: transparent;
+}
+
+.recall-dot:hover {
+  fill: var(--accent);
+}
+
+.recall-grid {
+  stroke: var(--border);
+  stroke-width: 1;
+}

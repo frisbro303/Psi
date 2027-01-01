@@ -7,7 +7,7 @@ import Html exposing (Html, div, h3, option, p, select, text)
 import Html.Attributes exposing (class, selected, value)
 import Html.Events exposing (onInput)
 import Pages.Stats.Charts as Charts
-import Pages.Stats.Data as Data exposing (Forecast, History, Summary)
+import Pages.Stats.Data as Data exposing (Forecast, History, Recall, Summary)
 import Task
 import Time
 
@@ -23,6 +23,7 @@ type alias LoadedState =
     , history : History
     , forecastDays : Int
     , forecast : Forecast
+    , recall : Recall
     }
 
 
@@ -62,6 +63,9 @@ update context msg model =
 
         deck () =
             Deck.fromOpsLog context.zone (Settings.desiredRetention context.settings) opsLog
+
+        recallFor days now =
+            Data.recall context.zone (Settings.desiredRetention context.settings) context.settings.dailyNewLimit days now opsLog (deck ())
     in
     case msg of
         GotTimeForSummary now ->
@@ -71,6 +75,7 @@ update context msg model =
                 , history = Data.history context.zone now defaultHistoryDays opsLog
                 , forecastDays = defaultForecastDays
                 , forecast = Data.forecast context.zone defaultForecastDays now opsLog (deck ())
+                , recall = recallFor defaultForecastDays now
                 }
             , Cmd.none
             )
@@ -92,7 +97,7 @@ update context msg model =
         GotTimeForForecast days now ->
             case model of
                 Loaded state ->
-                    ( Loaded { state | forecastDays = days, forecast = Data.forecast context.zone days now opsLog (deck ()) }, Cmd.none )
+                    ( Loaded { state | forecastDays = days, forecast = Data.forecast context.zone days now opsLog (deck ()), recall = recallFor days now }, Cmd.none )
 
                 Loading ->
                     ( model, Cmd.none )
@@ -133,6 +138,9 @@ view model =
                     ]
                 , div [ class "history-card" ]
                     [ Charts.viewForecastChart state.forecast ]
+                , h3 [ class "history-heading retention-heading" ] [ text "Recall" ]
+                , div [ class "history-card" ]
+                    [ Charts.viewRecallChart state.recall ]
                 , h3 [ class "history-heading retention-heading" ] [ text "Retention" ]
                 , div [ class "history-card" ]
                     [ div [ class "retention-row" ]
