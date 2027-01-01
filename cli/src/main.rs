@@ -14,6 +14,7 @@ const USAGE: &str = "usage:
   psi list [--source PATH] [WORDS...]
   psi edit                     edits as a JSON list on stdin: [{\"id\", \"front\", \"back\", \"source\": {\"path\", \"page\", \"quote\"}}], source optional
   psi delete ID...
+  psi introduced [--since DAY] [--until DAY]   when each card was first reviewed, with its source: [{\"id\", \"first\", \"source\"}]; DAY as YYYY-MM-DD, until exclusive
   psi import-tau FILE          tau's cards.jsonl, with its reviews";
 
 #[derive(Deserialize)]
@@ -46,6 +47,7 @@ fn main() {
         Some("list") => list(&args[1..]),
         Some("edit") => edit(),
         Some("delete") => delete(&args[1..]),
+        Some("introduced") => introduced(&args[1..]),
         Some("import-tau") => match args.get(1) {
             Some(file) => import_tau(file),
             None => Err(USAGE.into()),
@@ -203,6 +205,62 @@ fn delete(ids: &[String]) -> Result<String, String> {
         .collect();
     let inserted = insert(&mut open()?, &ops)?;
     Ok(json!({ "deleted": inserted }).to_string())
+}
+
+fn introduced(args: &[String]) -> Result<String, String> {
+    let mut since = String::new();
+    let mut until = String::from("9999");
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "--since" => since = rest.next().cloned().ok_or(USAGE)?,
+            "--until" => until = rest.next().cloned().ok_or(USAGE)?,
+            _ => return Err(USAGE.into()),
+        }
+    }
+    let conn = open()?;
+    let mut stmt = conn
+        .prepare("SELECT created_at, entry FROM ops_log ORDER BY created_at, id")
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
+        .map_err(|e| e.to_string())?
+        .filter_map(Result::ok);
+    let mut sources: HashMap<String, Value> = HashMap::new();
+    let mut first: Vec<(String, String)> = Vec::new();
+    let mut seen: HashMap<String, ()> = HashMap::new();
+    for (at, entry) in rows {
+        let Ok(entry) = serde_json::from_str::<Value>(&entry) else {
+            continue;
+        };
+        let id = entry["id"].as_str().unwrap_or_default().to_string();
+        match entry["kind"].as_str() {
+            Some("CreateCard") => {
+                sources.insert(id, entry["source"].clone());
+            }
+            Some("EditCard") if entry["source"].is_object() => {
+                if sources.contains_key(&id) {
+                    sources.insert(id, entry["source"].clone());
+                }
+            }
+            Some("DeleteCard") => {
+                sources.remove(&id);
+            }
+            Some("ReviewCard") if seen.insert(id.clone(), ()).is_none() => first.push((id, at)),
+            _ => {}
+        }
+    }
+    let shown: Vec<Value> = first
+        .into_iter()
+        .filter(|(_, at)| at.as_str() >= since.as_str() && at.as_str() < until.as_str())
+        .filter_map(|(id, at)| {
+            let source = sources.get(&id)?;
+            Some(json!({ "id": id, "first": at, "source": { "path": source["path"], "page": source["page"] } }))
+        })
+        .collect();
+    serde_json::to_string(&shown).map_err(|e| e.to_string())
 }
 
 fn list(args: &[String]) -> Result<String, String> {
