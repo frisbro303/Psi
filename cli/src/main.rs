@@ -14,6 +14,7 @@ const USAGE: &str = "usage:
   psi list [--source PATH] [WORDS...]
   psi edit                     edits as a JSON list on stdin: [{\"id\", \"front\", \"back\", \"source\": {\"path\", \"page\", \"quote\"}}], source optional
   psi delete ID...
+  psi place                    new cards' places in the order they're introduced, as a JSON list on stdin: [{\"id\", \"at\"}], at an ISO time: they come as if made then
   psi introduced [--since DAY] [--until DAY]   when each card was first reviewed, with its source: [{\"id\", \"first\", \"source\"}]; DAY as YYYY-MM-DD, until exclusive
   psi import-tau FILE          tau's cards.jsonl, with its reviews";
 
@@ -33,6 +34,12 @@ struct Edit {
 }
 
 #[derive(Deserialize)]
+struct Place {
+    id: String,
+    at: String,
+}
+
+#[derive(Deserialize)]
 struct NewSource {
     path: String,
     page: i64,
@@ -47,6 +54,7 @@ fn main() {
         Some("list") => list(&args[1..]),
         Some("edit") => edit(),
         Some("delete") => delete(&args[1..]),
+        Some("place") => place(),
         Some("introduced") => introduced(&args[1..]),
         Some("import-tau") => match args.get(1) {
             Some(file) => import_tau(file),
@@ -205,6 +213,30 @@ fn delete(ids: &[String]) -> Result<String, String> {
         .collect();
     let inserted = insert(&mut open()?, &ops)?;
     Ok(json!({ "deleted": inserted }).to_string())
+}
+
+fn place() -> Result<String, String> {
+    let mut input = String::new();
+    std::io::stdin()
+        .read_to_string(&mut input)
+        .map_err(|e| e.to_string())?;
+    let places: Vec<Place> = serde_json::from_str(&input).map_err(|e| e.to_string())?;
+    for place in &places {
+        chrono::DateTime::parse_from_rfc3339(&place.at).map_err(|e| format!("{}: {e}", place.at))?;
+    }
+    let at = now();
+    let ops: Vec<(String, i64, Value)> = places
+        .iter()
+        .map(|place| {
+            (
+                Uuid::new_v4().to_string(),
+                at,
+                json!({ "kind": "PlaceCard", "id": place.id, "at": place.at }),
+            )
+        })
+        .collect();
+    let inserted = insert(&mut open()?, &ops)?;
+    Ok(json!({ "placed": inserted }).to_string())
 }
 
 fn introduced(args: &[String]) -> Result<String, String> {

@@ -1,4 +1,4 @@
-module Deck.Card exposing (Card, CardId, Source, defer, isDue, isLearning, new, resetToLearning, review, sourceLabel)
+module Deck.Card exposing (Card, CardId, Source, defer, isDue, isLearning, new, place, resetToLearning, review, sourceLabel)
 
 import Deck.FSRS as FSRS exposing (Rating(..))
 import Deck.Learning as Learning exposing (Steps)
@@ -142,6 +142,19 @@ defer days now card =
             card.fsrs
     in
     { card | fsrs = { fsrs | due = later (days * 86400000) now } }
+
+
+place : Posix -> Card -> Card
+place at card =
+    let
+        fsrs =
+            card.fsrs
+    in
+    if FSRS.isNew fsrs && card.steps == Nothing then
+        { card | fsrs = { fsrs | due = at } }
+
+    else
+        card
 
 
 later : Int -> Posix -> Posix

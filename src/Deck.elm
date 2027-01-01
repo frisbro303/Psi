@@ -175,6 +175,9 @@ applyOp zone desiredRetention op deck =
                 (Card.defer days op.timeStamp)
                 deck
 
+        PlaceCard { id, at } ->
+            updateCard id (Card.place at) deck
+
         SetPreamble _ ->
             deck
 

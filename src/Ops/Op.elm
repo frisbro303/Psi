@@ -69,6 +69,7 @@ type OpKind
         }
     | ResetToLearning CardId
     | DeferCard { id : CardId, days : Int }
+    | PlaceCard { id : CardId, at : Posix }
     | SetPreamble String
     | SetRetention Int
     | SetDailyNewLimit Int
@@ -137,6 +138,12 @@ opKindDecoder =
                             (\id days -> DeferCard { id = id, days = days })
                             (Decode.field "id" uuidDecoder)
                             (Decode.field "days" Decode.int)
+
+                    "PlaceCard" ->
+                        Decode.map2
+                            (\id at -> PlaceCard { id = id, at = at })
+                            (Decode.field "id" uuidDecoder)
+                            (Decode.field "at" Iso8601.decoder)
 
                     "ReviewCard" ->
                         Decode.map2
@@ -274,6 +281,13 @@ opKindEncoder opKind =
                 [ ( "kind", Encode.string "DeferCard" )
                 , ( "id", uuidEncoder id )
                 , ( "days", Encode.int days )
+                ]
+
+        PlaceCard { id, at } ->
+            Encode.object
+                [ ( "kind", Encode.string "PlaceCard" )
+                , ( "id", uuidEncoder id )
+                , ( "at", Iso8601.encode at )
                 ]
 
         ReviewCard { id, rating } ->
