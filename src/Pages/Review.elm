@@ -268,7 +268,7 @@ editorOut isFront current outMsg =
                     else
                         ( Editor.currentSource current.front, newSource )
             in
-            Record (always (EditCard { id = current.id, front = front, back = back }))
+            Record (always (EditCard { id = current.id, front = front, back = back, source = Nothing }))
 
         Editor.ImageAdded imgId data ->
             Record (always (AddImage { id = imgId, data = data }))

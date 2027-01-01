@@ -12,7 +12,7 @@ use uuid::Uuid;
 const USAGE: &str = "usage:
   psi add                      cards as a JSON list on stdin: [{\"front\", \"back\", \"source\": {\"path\", \"page\", \"quote\"}}]
   psi list [--source PATH] [WORDS...]
-  psi edit                     edits as a JSON list on stdin: [{\"id\", \"front\", \"back\"}]
+  psi edit                     edits as a JSON list on stdin: [{\"id\", \"front\", \"back\", \"source\": {\"path\", \"page\", \"quote\"}}], source optional
   psi delete ID...
   psi import-tau FILE          tau's cards.jsonl, with its reviews";
 
@@ -28,6 +28,7 @@ struct Edit {
     id: String,
     front: String,
     back: String,
+    source: Option<NewSource>,
 }
 
 #[derive(Deserialize)]
@@ -170,14 +171,15 @@ fn edit() -> Result<String, String> {
         .map_err(|e| e.to_string())?;
     let edits: Vec<Edit> = serde_json::from_str(&input).map_err(|e| e.to_string())?;
     let at = now();
+    let mut hashes = HashMap::new();
     let ops: Vec<(String, i64, Value)> = edits
         .iter()
         .map(|edit| {
-            (
-                Uuid::new_v4().to_string(),
-                at,
-                json!({ "kind": "EditCard", "id": edit.id, "front": edit.front, "back": edit.back }),
-            )
+            let mut entry = json!({ "kind": "EditCard", "id": edit.id, "front": edit.front, "back": edit.back });
+            if let Some(source) = &edit.source {
+                entry["source"] = source_json(source, &mut hashes);
+            }
+            (Uuid::new_v4().to_string(), at, entry)
         })
         .collect();
     let inserted = insert(&mut open()?, &ops)?;
@@ -238,6 +240,9 @@ fn list(args: &[String]) -> Result<String, String> {
                 if let Some(card) = cards.get_mut(&id) {
                     card["front"] = entry["front"].clone();
                     card["back"] = entry["back"].clone();
+                    if entry["source"].is_object() {
+                        card["source"] = entry["source"].clone();
+                    }
                 }
             }
             Some("DeleteCard") => {

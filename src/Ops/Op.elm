@@ -60,6 +60,7 @@ type OpKind
         { id : CardId
         , front : String
         , back : String
+        , source : Maybe Source
         }
     | DeleteCard CardId
     | ReviewCard
@@ -118,11 +119,12 @@ opKindDecoder =
                             (Decode.maybe (Decode.field "source" sourceDecoder))
 
                     "EditCard" ->
-                        Decode.map3
-                            (\id front back -> EditCard { id = id, front = front, back = back })
+                        Decode.map4
+                            (\id front back source -> EditCard { id = id, front = front, back = back, source = source })
                             (Decode.field "id" uuidDecoder)
                             (Decode.field "front" Decode.string)
                             (Decode.field "back" Decode.string)
+                            (Decode.maybe (Decode.field "source" sourceDecoder))
 
                     "DeleteCard" ->
                         Decode.map DeleteCard (Decode.field "id" uuidDecoder)
@@ -174,6 +176,16 @@ sourceDecoder =
         (Decode.field "quote" Decode.string)
 
 
+sourceEncoder : Source -> Encode.Value
+sourceEncoder { path, hash, page, quote } =
+    Encode.object
+        [ ( "path", Encode.string path )
+        , ( "hash", Encode.string hash )
+        , ( "page", Encode.int page )
+        , ( "quote", Encode.string quote )
+        ]
+
+
 ratingDecoder : Decode.Decoder Rating
 ratingDecoder =
     Decode.string
@@ -221,29 +233,29 @@ opKindEncoder opKind =
                  , ( "back", Encode.string back )
                  ]
                     ++ (case source of
-                            Just { path, hash, page, quote } ->
-                                [ ( "source"
-                                  , Encode.object
-                                        [ ( "path", Encode.string path )
-                                        , ( "hash", Encode.string hash )
-                                        , ( "page", Encode.int page )
-                                        , ( "quote", Encode.string quote )
-                                        ]
-                                  )
-                                ]
+                            Just s ->
+                                [ ( "source", sourceEncoder s ) ]
 
                             Nothing ->
                                 []
                        )
                 )
 
-        EditCard { id, front, back } ->
+        EditCard { id, front, back, source } ->
             Encode.object
-                [ ( "kind", Encode.string "EditCard" )
-                , ( "id", uuidEncoder id )
-                , ( "front", Encode.string front )
-                , ( "back", Encode.string back )
-                ]
+                ([ ( "kind", Encode.string "EditCard" )
+                 , ( "id", uuidEncoder id )
+                 , ( "front", Encode.string front )
+                 , ( "back", Encode.string back )
+                 ]
+                    ++ (case source of
+                            Just s ->
+                                [ ( "source", sourceEncoder s ) ]
+
+                            Nothing ->
+                                []
+                       )
+                )
 
         DeleteCard id ->
             Encode.object

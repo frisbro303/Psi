@@ -152,9 +152,9 @@ applyOp zone desiredRetention op deck =
                 (Card.new id front back op.timeStamp |> (\card -> { card | source = source }))
                 deck
 
-        EditCard { id, front, back } ->
+        EditCard { id, front, back, source } ->
             updateCard id
-                (\card -> { card | front = front, back = back })
+                (\card -> { card | front = front, back = back, source = Maybe.withDefault card.source (Maybe.map Just source) })
                 deck
 
         DeleteCard id ->
