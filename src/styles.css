@@ -1362,7 +1362,7 @@ button:focus-visible .btn-hint {
 
 .cat-walker {
   position: absolute;
-  bottom: 6px;
+  bottom: 0;
   width: 66px;
   height: 42px;
   animation: cat-patrol 44s linear infinite;
