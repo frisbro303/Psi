@@ -51,13 +51,6 @@ Press **⌘1** (or click **+**) to add a card. Type Typst source for the front, 
 
 Paste or drag-and-drop an image into either field, or right-click a field to pick a file; it's embedded with the card.
 
-### Typst basics
-
-Card text compiles to an image on every keystroke. A couple of things worth knowing:
-- Brackets, quotes, and `$...$` math delimiters auto-close and auto-skip like a code editor, and **Tab** indents/dedents
-- Math: `$x^2 + y^2 = z^2$`
-- **Settings → Typst → Preamble** runs before every card, so shared setup (e.g. a `#let` shorthand or custom styling) only needs to be written once instead of repeated per card
-
 ### Navigating
 
 | Shortcut | Page |
