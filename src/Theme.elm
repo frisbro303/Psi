@@ -11,6 +11,7 @@ type Theme
     = System
     | Light
     | Dark
+    | Live
 
 
 toString : Theme -> String
@@ -25,6 +26,9 @@ toString theme =
         Dark ->
             "dark"
 
+        Live ->
+            "live"
+
 
 fromString : String -> Theme
 fromString raw =
@@ -34,6 +38,9 @@ fromString raw =
 
         "dark" ->
             Dark
+
+        "live" ->
+            Live
 
         _ ->
             System

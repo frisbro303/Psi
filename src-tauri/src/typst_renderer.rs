@@ -126,7 +126,13 @@ fn is_light(ink: &str) -> bool {
 }
 
 fn psi_theme(ink: &str) -> String {
-    let (muted, accent, danger, warning, success, border, background, surface) = if is_light(ink) {
+    let (muted, accent, danger, warning, success, border, background, surface) = if ink
+        .eq_ignore_ascii_case("#6b2145")
+    {
+        (
+            "#a0637f", "#e0457b", "#c62858", "#d9822b", "#2f9e6e", "#f6c6d8", "#fff0f5", "#ffe4ee",
+        )
+    } else if is_light(ink) {
         (
             "#9aa0a8", "#5b7cfa", "#f87171", "#f59e0b", "#22c55e", "#34363a", "#1e1f22", "#202225",
         )

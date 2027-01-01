@@ -1,5 +1,6 @@
 module Pages.Review exposing (Model, Msg, OutMsg(..), editBack, editFront, init, isIdle, isRevealed, preambleChanged, rate, requestPick, reveal, subscriptions, themeChanged, update, view, viewActions)
 
+import Cat
 import Context exposing (Context)
 import Deck
 import Deck.Card as Card
@@ -324,7 +325,8 @@ view deferDays isLoggedIn model =
 
         Empty learningIn ->
             div [ class "review-empty-state" ]
-                ([ p [ class "review-empty" ] [ text "No cards due." ]
+                ([ Cat.view
+                 , p [ class "review-empty" ] [ text "No cards due." ]
                  , p [ class "review-empty review-empty-subtitle" ]
                     [ text
                         (case learningIn of

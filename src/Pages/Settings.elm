@@ -220,6 +220,7 @@ view model =
                     [ option [ value "system", selected (model.theme == Theme.System) ] [ text "System" ]
                     , option [ value "light", selected (model.theme == Theme.Light) ] [ text "Light" ]
                     , option [ value "dark", selected (model.theme == Theme.Dark) ] [ text "Dark" ]
+                    , option [ value "live", selected (model.theme == Theme.Live) ] [ text "Live's theme - A theme dedicated to my beloved girlfriend" ]
                     ]
                 ]
             ]

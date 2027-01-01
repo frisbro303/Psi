@@ -1,10 +1,12 @@
 import { dropImage } from "./Typst/editor.js";
 
-const inkFor = (darkMode) => (darkMode ? "#e8e9ec" : "#1c1e21");
+const LIVE_INK = "#6b2145";
+const inkFor = (darkMode) =>
+  document.documentElement.getAttribute("data-theme") === "live" ? LIVE_INK : darkMode ? "#e8e9ec" : "#1c1e21";
 
 function isDarkMode() {
   const theme = document.documentElement.getAttribute("data-theme");
-  if (theme === "light") return false;
+  if (theme === "light" || theme === "live") return false;
   if (theme === "dark") return true;
   return window.matchMedia("(prefers-color-scheme: dark)").matches;
 }
@@ -180,7 +182,7 @@ export function setupTauri(app) {
 
   window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
     const theme = document.documentElement.getAttribute("data-theme");
-    if (theme !== "light" && theme !== "dark") app.ports.themeAppliedPort.send(null);
+    if (theme !== "light" && theme !== "dark" && theme !== "live") app.ports.themeAppliedPort.send(null);
   });
 
   const invoke = window.__TAURI__.core.invoke;
