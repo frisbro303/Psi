@@ -23,6 +23,7 @@ type alias LoadedState =
     , history : History
     , forecastDays : Int
     , forecast : Forecast
+    , recallDays : Int
     , recall : Recall
     }
 
@@ -30,6 +31,11 @@ type alias LoadedState =
 defaultHistoryDays : Int
 defaultHistoryDays =
     30
+
+
+defaultRecallDays : Int
+defaultRecallDays =
+    90
 
 
 defaultForecastDays : Int
@@ -52,6 +58,8 @@ type Msg
     | HistoryDaysChanged Int
     | GotTimeForHistory Int Time.Posix
     | ForecastDaysChanged Int
+    | RecallDaysChanged Int
+    | GotTimeForRecall Int Time.Posix
     | GotTimeForForecast Int Time.Posix
 
 
@@ -75,7 +83,8 @@ update context msg model =
                 , history = Data.history context.zone now defaultHistoryDays opsLog
                 , forecastDays = defaultForecastDays
                 , forecast = Data.forecast context.zone defaultForecastDays now opsLog (deck ())
-                , recall = recallFor defaultForecastDays now
+                , recallDays = defaultRecallDays
+                , recall = recallFor defaultRecallDays now
                 }
             , Cmd.none
             )
@@ -91,13 +100,24 @@ update context msg model =
                 Loading ->
                     ( model, Cmd.none )
 
+        RecallDaysChanged days ->
+            ( model, Task.perform (GotTimeForRecall days) Time.now )
+
+        GotTimeForRecall days now ->
+            case model of
+                Loaded state ->
+                    ( Loaded { state | recallDays = days, recall = recallFor days now }, Cmd.none )
+
+                Loading ->
+                    ( model, Cmd.none )
+
         ForecastDaysChanged days ->
             ( model, Task.perform (GotTimeForForecast days) Time.now )
 
         GotTimeForForecast days now ->
             case model of
                 Loaded state ->
-                    ( Loaded { state | forecastDays = days, forecast = Data.forecast context.zone days now opsLog (deck ()), recall = recallFor days now }, Cmd.none )
+                    ( Loaded { state | forecastDays = days, forecast = Data.forecast context.zone days now opsLog (deck ()) }, Cmd.none )
 
                 Loading ->
                     ( model, Cmd.none )
@@ -138,7 +158,10 @@ view model =
                     ]
                 , div [ class "history-card" ]
                     [ Charts.viewForecastChart state.forecast ]
-                , h3 [ class "history-heading retention-heading" ] [ text "Recall" ]
+                , div [ class "history-heading-row" ]
+                    [ h3 [ class "history-heading" ] [ text "Recall" ]
+                    , daysSelect "Next" RecallDaysChanged state.recallDays
+                    ]
                 , div [ class "history-card" ]
                     [ Charts.viewRecallChart state.recall ]
                 , h3 [ class "history-heading retention-heading" ] [ text "Retention" ]
