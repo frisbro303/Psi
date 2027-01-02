@@ -942,16 +942,6 @@ button:focus-visible .btn-hint {
   fill: var(--accent);
 }
 
-.projection-bar-review {
-  fill: var(--accent);
-  background-color: var(--accent);
-}
-
-.projection-bar-new {
-  fill: var(--good);
-  background-color: var(--good);
-}
-
 .retention-empty {
   fill: var(--border);
 }
