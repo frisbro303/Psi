@@ -1,7 +1,8 @@
 module Pages.Stats exposing (Model, Msg, init, requestSummary, update, view)
 
 import Context exposing (Context)
-import Deck
+import Date exposing (Date)
+import Deck.FSRS as FSRS
 import Deck.Settings as Settings
 import Html exposing (Html, div, h3, option, p, select, text)
 import Html.Attributes exposing (class, selected, value)
@@ -18,7 +19,8 @@ type Model
 
 
 type alias LoadedState =
-    { summary : Summary
+    { day : Date
+    , summary : Summary
     , historyDays : Int
     , history : History
     , forecastDays : Int
@@ -66,28 +68,54 @@ type Msg
 update : Context -> Msg -> Model -> ( Model, Cmd Msg )
 update context msg model =
     let
-        opsLog =
-            context.log
-
-        deck () =
-            Deck.fromOpsLog context.zone (Settings.desiredRetention context.settings) opsLog
+        deck =
+            context.deck
 
         recallFor days now =
-            Data.recall context.zone (Settings.desiredRetention context.settings) context.settings.dailyNewLimit days now opsLog (deck ())
+            Data.recall context.zone (Settings.desiredRetention context.settings) context.settings.dailyNewLimit days now deck
     in
     case msg of
         GotTimeForSummary now ->
-            ( Loaded
-                { summary = Data.summarize context.zone context.settings.dailyNewLimit now opsLog (deck ())
-                , historyDays = defaultHistoryDays
-                , history = Data.history context.zone now defaultHistoryDays opsLog
-                , forecastDays = defaultForecastDays
-                , forecast = Data.forecast context.zone defaultForecastDays now opsLog (deck ())
-                , recallDays = defaultRecallDays
-                , recall = recallFor defaultRecallDays now
-                }
-            , Cmd.none
-            )
+            let
+                day =
+                    FSRS.dateOf context.zone now
+
+                fresh =
+                    { day = day
+                    , summary = Data.summarize context.zone context.settings.dailyNewLimit now deck
+                    , historyDays = defaultHistoryDays
+                    , history = Data.history context.zone now defaultHistoryDays deck
+                    , forecastDays = defaultForecastDays
+                    , forecast = Data.forecast context.zone defaultForecastDays now deck
+                    , recallDays = defaultRecallDays
+                    , recall = recallFor defaultRecallDays now
+                    }
+            in
+            case model of
+                Loaded state ->
+                    if state.day == day then
+                        ( Loaded
+                            { state
+                                | summary = Data.summarize context.zone context.settings.dailyNewLimit now deck
+                                , history = Data.history context.zone now state.historyDays deck
+                            }
+                        , Cmd.none
+                        )
+
+                    else
+                        ( Loaded
+                            { state
+                                | day = day
+                                , summary = Data.summarize context.zone context.settings.dailyNewLimit now deck
+                                , history = Data.history context.zone now state.historyDays deck
+                                , forecast = Data.forecast context.zone state.forecastDays now deck
+                                , recall = recallFor state.recallDays now
+                            }
+                        , Cmd.none
+                        )
+
+                Loading ->
+                    ( Loaded fresh, Cmd.none )
 
         HistoryDaysChanged days ->
             ( model, Task.perform (GotTimeForHistory days) Time.now )
@@ -95,7 +123,7 @@ update context msg model =
         GotTimeForHistory days now ->
             case model of
                 Loaded state ->
-                    ( Loaded { state | historyDays = days, history = Data.history context.zone now days opsLog }, Cmd.none )
+                    ( Loaded { state | historyDays = days, history = Data.history context.zone now days deck }, Cmd.none )
 
                 Loading ->
                     ( model, Cmd.none )
@@ -117,7 +145,7 @@ update context msg model =
         GotTimeForForecast days now ->
             case model of
                 Loaded state ->
-                    ( Loaded { state | forecastDays = days, forecast = Data.forecast context.zone days now opsLog (deck ()) }, Cmd.none )
+                    ( Loaded { state | forecastDays = days, forecast = Data.forecast context.zone days now deck }, Cmd.none )
 
                 Loading ->
                     ( model, Cmd.none )

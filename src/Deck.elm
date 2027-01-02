@@ -1,23 +1,29 @@
-module Deck exposing (Deck, fromOpsLog, introducedCardIds, isIntroduced, learningLater, newCardsToday, nextDue, toList)
+module Deck exposing (Deck, applyOp, emptyDeck, fromOpsLog, isIntroduced, learningLater, newCardsToday, nextDue, ratingsByDay, toList)
 
+import Date
 import Deck.Card as Card
 import Deck.FSRS as FSRS
 import Deck.Learning as Learning
 import Dict exposing (Dict)
 import Ops.Op exposing (Op, OpKind(..))
 import Ops.OpsLog as OpsLog exposing (OpsLog)
-import Set
+import Set exposing (Set)
 import Time exposing (Posix)
 import UUID
 
 
 type Deck
-    = Deck { cards : Dict String Card.Card }
+    = Deck
+        { cards : Dict String Card.Card
+        , introduced : Set String
+        , firstReviews : Dict String Posix
+        , ratingsByDay : Dict Int (List FSRS.Rating)
+        }
 
 
 emptyDeck : Deck
 emptyDeck =
-    Deck { cards = Dict.empty }
+    Deck { cards = Dict.empty, introduced = Set.empty, firstReviews = Dict.empty, ratingsByDay = Dict.empty }
 
 
 toList : Deck -> List Card.Card
@@ -25,18 +31,15 @@ toList (Deck { cards }) =
     Dict.values cards
 
 
-nextDue : Time.Zone -> Int -> Posix -> OpsLog -> Deck -> Maybe Card.Card
-nextDue zone dailyNewLimit now opsLog deck =
+nextDue : Time.Zone -> Int -> Posix -> Deck -> Maybe Card.Card
+nextDue zone dailyNewLimit now deck =
     let
         allowNewIntroductions =
-            newCardsToday zone now opsLog < dailyNewLimit
-
-        introduced =
-            introducedCardIds opsLog
+            newCardsToday zone now deck < dailyNewLimit
 
         shown =
             toList deck
-                |> List.filter (\card -> Card.isDue now card && (allowNewIntroductions || isIntroduced introduced card))
+                |> List.filter (\card -> Card.isDue now card && (allowNewIntroductions || isIntroduced deck card))
 
         earliest =
             List.sortBy (\card -> Time.posixToMillis card.fsrs.due) >> List.head
@@ -70,53 +73,48 @@ learningLater now deck =
         |> List.head
 
 
-introducedCardIds : OpsLog -> Set.Set String
-introducedCardIds opsLog =
-    OpsLog.foldl
-        (\op acc ->
-            case op.opKind of
-                ReviewCard { id } ->
-                    Set.insert (UUID.toString id) acc
-
-                _ ->
-                    acc
-        )
-        Set.empty
-        opsLog
+isIntroduced : Deck -> Card.Card -> Bool
+isIntroduced (Deck deck) card =
+    Set.member (UUID.toString card.id) deck.introduced
 
 
-isIntroduced : Set.Set String -> Card.Card -> Bool
-isIntroduced introduced card =
-    Set.member (UUID.toString card.id) introduced
+ratingsByDay : Deck -> Dict Int (List FSRS.Rating)
+ratingsByDay (Deck deck) =
+    deck.ratingsByDay
 
 
-newCardsToday : Time.Zone -> Posix -> OpsLog -> Int
-newCardsToday zone now opsLog =
+newCardsToday : Time.Zone -> Posix -> Deck -> Int
+newCardsToday zone now (Deck deck) =
     let
         today =
             FSRS.dateOf zone now
-
-        firstReviewByCard =
-            OpsLog.foldl
-                (\op acc ->
-                    case op.opKind of
-                        ReviewCard { id } ->
-                            if Dict.member (UUID.toString id) acc then
-                                acc
-
-                            else
-                                Dict.insert (UUID.toString id) op.timeStamp acc
-
-                        _ ->
-                            acc
-                )
-                Dict.empty
-                opsLog
     in
-    firstReviewByCard
+    deck.firstReviews
         |> Dict.values
         |> List.filter (\t -> FSRS.dateOf zone t == today)
         |> List.length
+
+
+recordReview : Time.Zone -> Posix -> Card.CardId -> FSRS.Rating -> Deck -> Deck
+recordReview zone at id rating (Deck deck) =
+    let
+        key =
+            UUID.toString id
+
+        day =
+            Date.toRataDie (FSRS.dateOf zone at)
+    in
+    Deck
+        { deck
+            | introduced = Set.insert key deck.introduced
+            , firstReviews =
+                if Dict.member key deck.firstReviews then
+                    deck.firstReviews
+
+                else
+                    Dict.insert key at deck.firstReviews
+            , ratingsByDay = Dict.update day (Maybe.withDefault [] >> (::) rating >> Just) deck.ratingsByDay
+        }
 
 
 getCard : Card.CardId -> Deck -> Maybe Card.Card
@@ -163,7 +161,7 @@ applyOp zone desiredRetention op deck =
         ReviewCard { id, rating } ->
             updateCard id
                 (Card.review zone desiredRetention op.timeStamp rating)
-                deck
+                (recordReview zone op.timeStamp id rating deck)
 
         ResetToLearning id ->
             updateCard id

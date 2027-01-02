@@ -1,6 +1,6 @@
-module Deck.Settings exposing (Settings, default, desiredRetention, fromOpsLog)
+module Deck.Settings exposing (Settings, applyOp, default, desiredRetention, fromOpsLog)
 
-import Ops.Op exposing (OpKind(..))
+import Ops.Op exposing (Op, OpKind(..))
 import Ops.OpsLog as OpsLog exposing (OpsLog)
 
 
@@ -26,20 +26,20 @@ desiredRetention settings =
 
 fromOpsLog : Settings -> OpsLog -> Settings
 fromOpsLog before opsLog =
-    OpsLog.foldl
-        (\op settings ->
-            case op.opKind of
-                SetRetention retentionPercent ->
-                    { settings | retentionPercent = retentionPercent }
+    OpsLog.foldl applyOp before opsLog
 
-                SetDailyNewLimit dailyNewLimit ->
-                    { settings | dailyNewLimit = dailyNewLimit }
 
-                SetDeferDays deferDays ->
-                    { settings | deferDays = deferDays }
+applyOp : Op -> Settings -> Settings
+applyOp op settings =
+    case op.opKind of
+        SetRetention retentionPercent ->
+            { settings | retentionPercent = retentionPercent }
 
-                _ ->
-                    settings
-        )
-        before
-        opsLog
+        SetDailyNewLimit dailyNewLimit ->
+            { settings | dailyNewLimit = dailyNewLimit }
+
+        SetDeferDays deferDays ->
+            { settings | deferDays = deferDays }
+
+        _ ->
+            settings

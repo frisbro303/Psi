@@ -1,17 +1,26 @@
-module Ops.OpsLog exposing (OpsLog, diff, emptyOpsLog, foldl, fromList, idStrings, insert, latestImages, merge, toList)
+module Ops.OpsLog exposing (Key, OpsLog, diff, emptyOpsLog, foldl, fromList, idStrings, insert, keyOf, merge, newerThan, size, toList)
 
 import Dict exposing (Dict)
-import Ops.Op exposing (Op, OpId(..), OpKind(..))
+import Ops.Op exposing (Op, OpId(..))
 import Set exposing (Set)
 import Time
 import UUID
 
 
 type OpsLog
-    = OpsLog (Dict ( Int, String ) Op)
+    = OpsLog (Dict Key Op)
 
 
-opKey : Op -> ( Int, String )
+type alias Key =
+    ( Int, String )
+
+
+keyOf : Op -> Key
+keyOf =
+    opKey
+
+
+opKey : Op -> Key
 opKey op =
     let
         (OpId uuid) =
@@ -38,6 +47,30 @@ fromList ops =
 toList : OpsLog -> List Op
 toList (OpsLog dict) =
     Dict.values dict
+
+
+size : OpsLog -> Int
+size (OpsLog dict) =
+    Dict.size dict
+
+
+newerThan : Maybe Key -> OpsLog -> List Op
+newerThan after (OpsLog dict) =
+    case after of
+        Nothing ->
+            Dict.values dict
+
+        Just key ->
+            Dict.foldr
+                (\k op acc ->
+                    if k > key then
+                        op :: acc
+
+                    else
+                        acc
+                )
+                []
+                dict
 
 
 foldl : (Op -> a -> a) -> a -> OpsLog -> a
@@ -67,18 +100,3 @@ idStrings (OpsLog dict) =
                 UUID.toString uuid
             )
         |> Set.fromList
-
-
-latestImages : OpsLog -> Dict String String
-latestImages opsLog =
-    foldl
-        (\op acc ->
-            case op.opKind of
-                AddImage { id, data } ->
-                    Dict.insert id data acc
-
-                _ ->
-                    acc
-        )
-        Dict.empty
-        opsLog

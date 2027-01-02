@@ -129,7 +129,7 @@ refresh : Model -> ( Model, Cmd Msg )
 refresh model =
     let
         context =
-            Context.fromLog model.context.zone model.device (LocalOps.log model.localOps)
+            Context.refresh model.device (LocalOps.log model.localOps) model.context
 
         refreshed =
             { model | context = context }

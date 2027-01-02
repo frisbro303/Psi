@@ -5,7 +5,6 @@ import Context exposing (Context)
 import Deck
 import Deck.Card as Card
 import Deck.FSRS exposing (Rating(..))
-import Deck.Settings as Settings
 import Html exposing (Html, button, div, hr, p, span, text)
 import Html.Attributes exposing (class)
 import Html.Events exposing (onClick)
@@ -122,9 +121,9 @@ update context msg model =
         GotTimeForPick now ->
             let
                 deck =
-                    Deck.fromOpsLog context.zone (Settings.desiredRetention context.settings) context.log
+                    context.deck
             in
-            case Deck.nextDue context.zone context.settings.dailyNewLimit now context.log deck of
+            case Deck.nextDue context.zone context.settings.dailyNewLimit now deck of
                 Nothing ->
                     ( Empty
                         (Deck.learningLater now deck

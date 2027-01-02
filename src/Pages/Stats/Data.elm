@@ -20,9 +20,6 @@ import Deck exposing (Deck)
 import Deck.Card as Card
 import Deck.FSRS as FSRS exposing (Rating(..))
 import Dict exposing (Dict)
-import Ops.Op exposing (OpKind(..))
-import Ops.OpsLog as OpsLog exposing (OpsLog)
-import Set
 import Time
 
 
@@ -36,8 +33,8 @@ type alias Summary =
     }
 
 
-summarize : Time.Zone -> Int -> Time.Posix -> OpsLog -> Deck -> Summary
-summarize zone dailyNewLimit now opsLog deck =
+summarize : Time.Zone -> Int -> Time.Posix -> Deck -> Summary
+summarize zone dailyNewLimit now deck =
     let
         cards =
             Deck.toList deck
@@ -49,7 +46,7 @@ summarize zone dailyNewLimit now opsLog deck =
             List.filter Card.isLearning cards
 
         newLeftToday =
-            max 0 (dailyNewLimit - Deck.newCardsToday zone now opsLog)
+            max 0 (dailyNewLimit - Deck.newCardsToday zone now deck)
 
         ( dueNew, dueSeen ) =
             cards
@@ -83,39 +80,29 @@ summarize zone dailyNewLimit now opsLog deck =
     , due = dueCount
     , learning = List.length learningCards
     , new = List.length newCards
-    , dailyStreak = dailyStreak zone now opsLog
+    , dailyStreak = dailyStreak zone now deck
     , retainedPercent = retainedPercent
     }
 
 
-dailyStreak : Time.Zone -> Time.Posix -> OpsLog -> Int
-dailyStreak zone now opsLog =
+dailyStreak : Time.Zone -> Time.Posix -> Deck -> Int
+dailyStreak zone now deck =
     let
         reviewedDays =
-            OpsLog.toList opsLog
-                |> List.filterMap
-                    (\op ->
-                        case op.opKind of
-                            ReviewCard _ ->
-                                Just (dayNumber zone op.timeStamp)
-
-                            _ ->
-                                Nothing
-                    )
-                |> Set.fromList
+            Deck.ratingsByDay deck
 
         today =
             dayNumber zone now
 
         startDay =
-            if Set.member today reviewedDays then
+            if Dict.member today reviewedDays then
                 today
 
             else
                 today - 1
 
         countBack day =
-            if Set.member day reviewedDays then
+            if Dict.member day reviewedDays then
                 1 + countBack (day - 1)
 
             else
@@ -162,8 +149,8 @@ type alias History =
     List HistoryDay
 
 
-history : Time.Zone -> Time.Posix -> Int -> OpsLog -> History
-history zone now days opsLog =
+history : Time.Zone -> Time.Posix -> Int -> Deck -> History
+history zone now days deck =
     let
         clampedDays =
             clamp 1 730 days
@@ -171,25 +158,8 @@ history zone now days opsLog =
         today =
             FSRS.dateOf zone now
 
-        byDay : Dict Int DayCounts
         byDay =
-            OpsLog.toList opsLog
-                |> List.filterMap
-                    (\op ->
-                        case op.opKind of
-                            ReviewCard { rating } ->
-                                Just ( Date.toRataDie (FSRS.dateOf zone op.timeStamp), rating )
-
-                            _ ->
-                                Nothing
-                    )
-                |> List.foldl
-                    (\( day, rating ) acc ->
-                        Dict.update day
-                            (Maybe.withDefault emptyDayCounts >> addRating rating >> Just)
-                            acc
-                    )
-                    Dict.empty
+            Deck.ratingsByDay deck
     in
     List.range 0 (clampedDays - 1)
         |> List.map
@@ -199,7 +169,7 @@ history zone now days opsLog =
                         Date.add Date.Days (offset - (clampedDays - 1)) today
                 in
                 { date = day
-                , counts = Dict.get (Date.toRataDie day) byDay |> Maybe.withDefault emptyDayCounts
+                , counts = Dict.get (Date.toRataDie day) byDay |> Maybe.withDefault [] |> List.foldl addRating emptyDayCounts
                 }
             )
 
@@ -212,8 +182,8 @@ type alias Forecast =
     List ForecastDay
 
 
-forecast : Time.Zone -> Int -> Time.Posix -> OpsLog -> Deck -> Forecast
-forecast zone days now opsLog deck =
+forecast : Time.Zone -> Int -> Time.Posix -> Deck -> Forecast
+forecast zone days now deck =
     let
         clampedDays =
             clamp 1 730 days
@@ -224,13 +194,10 @@ forecast zone days now opsLog deck =
         todayNum =
             Date.toRataDie today
 
-        introduced =
-            Deck.introducedCardIds opsLog
-
         byDay : Dict Int Int
         byDay =
             Deck.toList deck
-                |> List.filter (Deck.isIntroduced introduced)
+                |> List.filter (Deck.isIntroduced deck)
                 |> List.map (\card -> max todayNum (Date.toRataDie (FSRS.dateOf zone card.fsrs.due)))
                 |> List.foldl (\day acc -> Dict.update day (Maybe.withDefault 0 >> (+) 1 >> Just) acc) Dict.empty
     in
@@ -280,8 +247,8 @@ type alias Recall =
     List RecallDay
 
 
-recall : Time.Zone -> Float -> Int -> Int -> Time.Posix -> OpsLog -> Deck -> Recall
-recall zone desiredRetention dailyNewLimit days now opsLog deck =
+recall : Time.Zone -> Float -> Int -> Int -> Time.Posix -> Deck -> Recall
+recall zone desiredRetention dailyNewLimit days now deck =
     let
         clampedDays =
             clamp 1 730 days
@@ -291,9 +258,6 @@ recall zone desiredRetention dailyNewLimit days now opsLog deck =
 
         todayNum =
             Date.toRataDie today
-
-        introduced =
-            Deck.introducedCardIds opsLog
 
         cards =
             Deck.toList deck
@@ -306,7 +270,7 @@ recall zone desiredRetention dailyNewLimit days now opsLog deck =
 
         started =
             cards
-                |> List.filter (\card -> Deck.isIntroduced introduced card && card.fsrs.stability > 0)
+                |> List.filter (\card -> Deck.isIntroduced deck card && card.fsrs.stability > 0)
                 |> List.map
                     (\card ->
                         { stability = card.fsrs.stability
@@ -347,7 +311,7 @@ recall zone desiredRetention dailyNewLimit days now opsLog deck =
 
                 quota =
                     if offset == 0 then
-                        max 0 (dailyNewLimit - Deck.newCardsToday zone now opsLog)
+                        max 0 (dailyNewLimit - Deck.newCardsToday zone now deck)
 
                     else
                         dailyNewLimit
