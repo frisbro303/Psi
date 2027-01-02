@@ -58,7 +58,13 @@ function restoreOrEndSelection(el, saved) {
 }
 
 export function setupTauri(app) {
-  const stored = async (command, args) => {
+  let storage = Promise.resolve();
+  const stored = (command, args) => {
+    const run = storage.then(() => storedNow(command, args));
+    storage = run.catch(() => {});
+    return run;
+  };
+  const storedNow = async (command, args) => {
     for (let attempt = 0; ; attempt++) {
       try {
         return await window.__TAURI__.core.invoke(command, args);
@@ -148,8 +154,8 @@ export function setupTauri(app) {
     app.ports.opsLoadedPort.send(ops);
   });
 
-  app.ports.requestPendingOpsPort.subscribe(async () => {
-    const ops = await stored("db_get_pending_ops");
+  app.ports.requestPendingOpsPort.subscribe(async (limit) => {
+    const ops = await stored("db_get_pending_ops", { limit });
     app.ports.pendingOpsLoadedPort.send(ops);
   });
 

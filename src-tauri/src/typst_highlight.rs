@@ -29,8 +29,8 @@ fn build(node: &LinkedNode) -> HNode {
     }
 }
 
-#[tauri::command]
-pub fn highlight_typst(source: &str) -> HNode {
-    let root = typst_syntax::parse(source);
+#[tauri::command(async)]
+pub fn highlight_typst(source: String) -> HNode {
+    let root = typst_syntax::parse(&source);
     build(&LinkedNode::new(&root))
 }

@@ -18,7 +18,7 @@ port requestOpsPort : () -> Cmd msg
 port opsLoadedPort : (Decode.Value -> msg) -> Sub msg
 
 
-port requestPendingOpsPort : () -> Cmd msg
+port requestPendingOpsPort : Int -> Cmd msg
 
 
 port pendingOpsLoadedPort : (Decode.Value -> msg) -> Sub msg
@@ -66,9 +66,9 @@ opsLoaded toMsg =
     opsLoadedPort (decodeOpsLog >> toMsg)
 
 
-requestPendingOps : Cmd msg
+requestPendingOps : Int -> Cmd msg
 requestPendingOps =
-    requestPendingOpsPort ()
+    requestPendingOpsPort
 
 
 pendingOpsLoaded : (Result Decode.Error OpsLog -> msg) -> Sub msg

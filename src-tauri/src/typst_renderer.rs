@@ -214,11 +214,11 @@ pub fn render_as_svg(text: &str, options: RenderOptions) -> Result<String, Strin
     Ok(typst_svg::svg(&page, &typst_svg::SvgOptions::default()))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn render_typst(
-    raw_typst: &str,
-    ink: &str,
-    preamble: &str,
+    raw_typst: String,
+    ink: String,
+    preamble: String,
     images: Vec<(String, String)>,
     width_pt: f64,
     text_size_pt: f64,
@@ -236,10 +236,10 @@ pub fn render_typst(
         .collect();
 
     match render_as_svg(
-        raw_typst,
+        &raw_typst,
         RenderOptions {
-            ink,
-            preamble,
+            ink: &ink,
+            preamble: &preamble,
             attachments: &attachments,
             width_pt,
             text_size_pt,

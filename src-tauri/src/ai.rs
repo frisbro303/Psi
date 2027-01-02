@@ -693,7 +693,7 @@ pub fn ai_pdf(app: AppHandle, path: String, preamble: String) {
     });
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn read_dropped_image(path: String) -> Result<String, String> {
     use base64::Engine;
     let lower = path.to_lowercase();

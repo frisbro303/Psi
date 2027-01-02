@@ -56,7 +56,7 @@ fn insert_ops(
     tx.commit().map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn db_insert_ops(
     app: tauri::AppHandle,
     ops: Vec<serde_json::Value>,
@@ -66,7 +66,7 @@ pub fn db_insert_ops(
     insert_ops(&mut conn, &ops, synced)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn db_mark_synced(app: tauri::AppHandle, ids: Vec<String>) -> Result<(), String> {
     let mut conn = get_connection(&app)?;
     let tx = conn.transaction().map_err(|e| e.to_string())?;
@@ -99,7 +99,7 @@ fn set_state(conn: &Connection, key: &str, value: &str) -> Result<(), String> {
     .map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn db_sync_cursor(app: tauri::AppHandle, server: String) -> Result<i64, String> {
     let mut conn = get_connection(&app)?;
     if state(&conn, "server").as_deref() == Some(server.as_str()) {
@@ -116,7 +116,7 @@ pub fn db_sync_cursor(app: tauri::AppHandle, server: String) -> Result<i64, Stri
     Ok(0)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn db_set_sync_cursor(app: tauri::AppHandle, seq: i64) -> Result<(), String> {
     let conn = get_connection(&app)?;
     set_state(&conn, "seq", &seq.to_string())
@@ -124,7 +124,7 @@ pub fn db_set_sync_cursor(app: tauri::AppHandle, seq: i64) -> Result<(), String>
 
 fn query_ops(conn: &Connection, where_clause: &str) -> Result<Vec<serde_json::Value>, String> {
     let sql = format!(
-        "SELECT id, created_at, entry FROM ops_log {} ORDER BY created_at",
+        "SELECT id, created_at, entry FROM ops_log {}",
         where_clause
     );
     let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
@@ -152,14 +152,17 @@ fn query_ops(conn: &Connection, where_clause: &str) -> Result<Vec<serde_json::Va
     Ok(ops)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn db_get_ops(app: tauri::AppHandle) -> Result<Vec<serde_json::Value>, String> {
     let conn = get_connection(&app)?;
-    query_ops(&conn, "")
+    query_ops(&conn, "ORDER BY created_at")
 }
 
-#[tauri::command]
-pub fn db_get_pending_ops(app: tauri::AppHandle) -> Result<Vec<serde_json::Value>, String> {
+#[tauri::command(async)]
+pub fn db_get_pending_ops(
+    app: tauri::AppHandle,
+    limit: u32,
+) -> Result<Vec<serde_json::Value>, String> {
     let conn = get_connection(&app)?;
-    query_ops(&conn, "WHERE synced = 0")
+    query_ops(&conn, &format!("WHERE synced = 0 ORDER BY created_at LIMIT {limit}"))
 }

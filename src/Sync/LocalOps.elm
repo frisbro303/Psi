@@ -86,7 +86,7 @@ requestSync : Maybe Session -> Model -> Cmd Msg
 requestSync session model =
     case ( session, model.cursor ) of
         ( Just activeSession, Just cursor ) ->
-            Cmd.batch [ Sync.fetchOpsAfter activeSession cursor GotRemoteOps, Db.requestPendingOps ]
+            Cmd.batch [ Sync.fetchOpsAfter activeSession cursor GotRemoteOps, Db.requestPendingOps (Sync.pageSize + 1) ]
 
         ( Just _, Nothing ) ->
             Db.requestSyncCursor Supabase.url
@@ -172,7 +172,7 @@ update session msg model =
             , Cmd.batch
                 [ Db.markSynced pushedOps
                 , if more then
-                    Db.requestPendingOps
+                    Db.requestPendingOps (Sync.pageSize + 1)
 
                   else
                     Cmd.none
